@@ -1,0 +1,23 @@
+[Unit]
+Description=soffice, hojas de cálculo y documentos (datos en el SBD de producción)
+After=network-online.target sbd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=soffice
+WorkingDirectory=/srv/soffice/app
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /srv/soffice/app/servidor.py --host 127.0.0.1 --puerto 8107 --datos /srv/soffice/datos --publico
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/soffice/datos
+PrivateTmp=true
+UMask=0077
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

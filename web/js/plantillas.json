@@ -1,0 +1,978 @@
+[
+ {
+  "id": "hoja",
+  "tipo": "hoja",
+  "titulo": "Hoja en blanco",
+  "nombre": "Hoja sin título",
+  "contenido": null
+ },
+ {
+  "id": "presupuesto",
+  "tipo": "hoja",
+  "titulo": "Presupuesto del mes",
+  "nombre": "Presupuesto de noviembre",
+  "contenido": {
+   "v": 1,
+   "hojas": [
+    {
+     "nombre": "Noviembre",
+     "cols": {
+      "0": 190,
+      "1": 110,
+      "2": 110,
+      "3": 110
+     },
+     "unidas": [
+      "A1:D1"
+     ],
+     "celdas": {
+      "A1": {
+       "v": "Presupuesto de noviembre",
+       "s": {
+        "b": 1,
+        "z": 16
+       }
+      },
+      "A3": {
+       "v": "Concepto",
+       "s": {
+        "b": 1,
+        "f": "#d3efdb",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "B3": {
+       "v": "Previsto",
+       "s": {
+        "b": 1,
+        "f": "#d3efdb",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "C3": {
+       "v": "Real",
+       "s": {
+        "b": 1,
+        "f": "#d3efdb",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "D3": {
+       "v": "Diferencia",
+       "s": {
+        "b": 1,
+        "f": "#d3efdb",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "A4": {
+       "v": "Ingresos",
+       "s": {
+        "b": 1,
+        "c": "#1e7445"
+       }
+      },
+      "A5": {
+       "v": "Nómina"
+      },
+      "B5": {
+       "v": 1850,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C5": {
+       "v": 1850,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D5": {
+       "v": "=C5-B5",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A6": {
+       "v": "Clases particulares"
+      },
+      "B6": {
+       "v": 240,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C6": {
+       "v": 180,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D6": {
+       "v": "=C6-B6",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A7": {
+       "v": "Total ingresos",
+       "s": {
+        "b": 1
+       }
+      },
+      "B7": {
+       "v": "=SUMA(B5:B6)",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "C7": {
+       "v": "=SUMA(C5:C6)",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "D7": {
+       "v": "=C7-B7",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "A9": {
+       "v": "Gastos",
+       "s": {
+        "b": 1,
+        "c": "#c0392b"
+       }
+      },
+      "A10": {
+       "v": "Alquiler"
+      },
+      "B10": {
+       "v": 650,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C10": {
+       "v": 650,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D10": {
+       "v": "=B10-C10",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A11": {
+       "v": "Luz y agua"
+      },
+      "B11": {
+       "v": 85,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C11": {
+       "v": 97.4,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D11": {
+       "v": "=B11-C11",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A12": {
+       "v": "Compra"
+      },
+      "B12": {
+       "v": 320,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C12": {
+       "v": 341.15,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D12": {
+       "v": "=B12-C12",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A13": {
+       "v": "Transporte"
+      },
+      "B13": {
+       "v": 40,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C13": {
+       "v": 36,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D13": {
+       "v": "=B13-C13",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A14": {
+       "v": "Ocio"
+      },
+      "B14": {
+       "v": 120,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C14": {
+       "v": 155,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D14": {
+       "v": "=B14-C14",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A15": {
+       "v": "Total gastos",
+       "s": {
+        "b": 1
+       }
+      },
+      "B15": {
+       "v": "=SUMA(B10:B14)",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "C15": {
+       "v": "=SUMA(C10:C14)",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "D15": {
+       "v": "=B15-C15",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "bd": {
+         "a": 1
+        }
+       }
+      },
+      "A17": {
+       "v": "Ahorro del mes",
+       "s": {
+        "b": 1,
+        "f": "#d4e5f7"
+       }
+      },
+      "B17": {
+       "v": "=B7-B15",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "f": "#d4e5f7"
+       }
+      },
+      "C17": {
+       "v": "=C7-C15",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "f": "#d4e5f7"
+       }
+      },
+      "D17": {
+       "v": "=C17-B17",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "f": "#d4e5f7"
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "tareas",
+  "tipo": "hoja",
+  "titulo": "Lista de tareas",
+  "nombre": "Tareas de la semana",
+  "contenido": {
+   "v": 1,
+   "hojas": [
+    {
+     "nombre": "Semana",
+     "cols": {
+      "0": 240,
+      "1": 110,
+      "2": 100,
+      "3": 110,
+      "4": 80
+     },
+     "celdas": {
+      "A1": {
+       "v": "Tareas de la semana",
+       "s": {
+        "b": 1,
+        "z": 14
+       }
+      },
+      "A3": {
+       "v": "Tarea",
+       "s": {
+        "b": 1,
+        "f": "#e6daf4",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "B3": {
+       "v": "Quién",
+       "s": {
+        "b": 1,
+        "f": "#e6daf4",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "C3": {
+       "v": "Para el",
+       "s": {
+        "b": 1,
+        "f": "#e6daf4",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "D3": {
+       "v": "Estado",
+       "s": {
+        "b": 1,
+        "f": "#e6daf4",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "E3": {
+       "v": "Hecha",
+       "s": {
+        "b": 1,
+        "f": "#e6daf4",
+        "bd": {
+         "b": 1
+        },
+        "a": "centro"
+       }
+      },
+      "A4": {
+       "v": "Preparar la presentación"
+      },
+      "B4": {
+       "v": "Ana"
+      },
+      "C4": {
+       "v": 46350,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "D4": {
+       "v": "En curso"
+      },
+      "E4": {
+       "v": false
+      },
+      "A5": {
+       "v": "Revisar el presupuesto"
+      },
+      "B5": {
+       "v": "Luis"
+      },
+      "C5": {
+       "v": 46349,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "D5": {
+       "v": "Hecha"
+      },
+      "E5": {
+       "v": true
+      },
+      "A6": {
+       "v": "Llamar al proveedor"
+      },
+      "B6": {
+       "v": "Marta"
+      },
+      "C6": {
+       "v": 46351,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "D6": {
+       "v": "Pendiente"
+      },
+      "E6": {
+       "v": false
+      },
+      "A7": {
+       "v": "Actualizar la web"
+      },
+      "B7": {
+       "v": "Ana"
+      },
+      "C7": {
+       "v": 46353,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "D7": {
+       "v": "Pendiente"
+      },
+      "E7": {
+       "v": false
+      },
+      "A8": {
+       "v": "Enviar las facturas"
+      },
+      "B8": {
+       "v": "Luis"
+      },
+      "C8": {
+       "v": 46348,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "D8": {
+       "v": "Hecha"
+      },
+      "E8": {
+       "v": true
+      },
+      "A10": {
+       "v": "Hechas",
+       "s": {
+        "b": 1
+       }
+      },
+      "B10": {
+       "v": "=CONTAR.SI(E4:E8;VERDADERO)&\" de \"&CONTARA(A4:A8)",
+       "s": {
+        "b": 1
+       }
+      },
+      "A11": {
+       "v": "Para hoy o antes",
+       "s": {
+        "b": 1
+       }
+      },
+      "B11": {
+       "v": "=CONTAR.SI.CONJUNTO(C4:C8;\"<=\"&HOY();E4:E8;FALSO)",
+       "s": {
+        "b": 1
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "factura",
+  "tipo": "hoja",
+  "titulo": "Factura",
+  "nombre": "Factura 2026-041",
+  "contenido": {
+   "v": 1,
+   "hojas": [
+    {
+     "nombre": "Factura",
+     "cols": {
+      "0": 260,
+      "1": 90,
+      "2": 120,
+      "3": 120
+     },
+     "celdas": {
+      "A1": {
+       "v": "FACTURA",
+       "s": {
+        "b": 1,
+        "z": 18,
+        "c": "#1a4f84"
+       }
+      },
+      "D1": {
+       "v": "Nº 2026-041",
+       "s": {
+        "a": "der",
+        "b": 1
+       }
+      },
+      "A3": {
+       "v": "De",
+       "s": {
+        "b": 1,
+        "c": "#666666"
+       }
+      },
+      "A4": {
+       "v": "Taller Gota Azul"
+      },
+      "A5": {
+       "v": "Calle del Agua 12, Valencia"
+      },
+      "C3": {
+       "v": "Para",
+       "s": {
+        "b": 1,
+        "c": "#666666"
+       }
+      },
+      "C4": {
+       "v": "Cliente Ejemplo S.L."
+      },
+      "C5": {
+       "v": "Avenida Inventada 3, Madrid"
+      },
+      "A7": {
+       "v": "Fecha",
+       "s": {
+        "b": 1
+       }
+      },
+      "B7": {
+       "v": 46348,
+       "s": {
+        "n": {
+         "t": "fecha"
+        }
+       }
+      },
+      "A9": {
+       "v": "Descripción",
+       "s": {
+        "b": 1,
+        "f": "#d4e5f7",
+        "bd": {
+         "b": 1
+        }
+       }
+      },
+      "B9": {
+       "v": "Cantidad",
+       "s": {
+        "b": 1,
+        "f": "#d4e5f7",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "C9": {
+       "v": "Precio",
+       "s": {
+        "b": 1,
+        "f": "#d4e5f7",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "D9": {
+       "v": "Importe",
+       "s": {
+        "b": 1,
+        "f": "#d4e5f7",
+        "bd": {
+         "b": 1
+        },
+        "a": "der"
+       }
+      },
+      "A10": {
+       "v": "Diseño del logotipo"
+      },
+      "B10": {
+       "v": 1
+      },
+      "C10": {
+       "v": 350,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D10": {
+       "v": "=B10*C10",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A11": {
+       "v": "Tarjetas de visita (500 ud.)"
+      },
+      "B11": {
+       "v": 2
+      },
+      "C11": {
+       "v": 45,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D11": {
+       "v": "=B11*C11",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "A12": {
+       "v": "Horas de revisión"
+      },
+      "B12": {
+       "v": 3
+      },
+      "C12": {
+       "v": 30,
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "D12": {
+       "v": "=B12*C12",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C14": {
+       "v": "Base imponible",
+       "s": {
+        "a": "der"
+       }
+      },
+      "D14": {
+       "v": "=SUMA(D10:D12)",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C15": {
+       "v": "IVA (21 %)",
+       "s": {
+        "a": "der"
+       }
+      },
+      "D15": {
+       "v": "=D14*21%",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        }
+       }
+      },
+      "C16": {
+       "v": "Total",
+       "s": {
+        "a": "der",
+        "b": 1
+       }
+      },
+      "D16": {
+       "v": "=D14+D15",
+       "s": {
+        "n": {
+         "t": "moneda",
+         "d": 2,
+         "s": "€"
+        },
+        "b": 1,
+        "f": "#d4e5f7",
+        "bd": {
+         "a": 1,
+         "b": 1
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "texto",
+  "tipo": "texto",
+  "titulo": "Documento en blanco",
+  "nombre": "Documento sin título",
+  "contenido": null
+ },
+ {
+  "id": "carta",
+  "tipo": "texto",
+  "titulo": "Carta",
+  "nombre": "Carta",
+  "contenido": {
+   "v": 1,
+   "pagina": {
+    "tam": "A4",
+    "orient": "v",
+    "margen": "normal"
+   },
+   "html": "<p style=\"text-align: right\">Valencia, 22 de noviembre de 2026</p><p><br></p><p><strong>Nombre de quien recibe</strong><br>Calle y número<br>Código postal y ciudad</p><p><br></p><p>Estimada señora, estimado señor:</p><p>Le escribo para contarle el motivo de esta carta. Cuéntalo aquí en uno o dos párrafos, con lo que necesita saber quien la lee y lo que le pides.</p><p>Si hace falta, añade un segundo párrafo con los detalles: fechas, cantidades o documentos que adjuntas.</p><p>Quedo a su disposición para cualquier duda.</p><p><br></p><p>Un saludo cordial,</p><p><br></p><p><strong>Tu nombre</strong><br>Tu teléfono · tu correo</p>"
+  }
+ },
+ {
+  "id": "informe",
+  "tipo": "texto",
+  "titulo": "Informe",
+  "nombre": "Informe trimestral",
+  "contenido": {
+   "v": 1,
+   "pagina": {
+    "tam": "A4",
+    "orient": "v",
+    "margen": "normal"
+   },
+   "html": "<p class=\"titulo\">Informe trimestral</p><p class=\"subtitulo\">De octubre a diciembre</p><h1>1. Resumen</h1><p>En dos o tres frases: qué ha pasado este trimestre, qué ha ido bien y qué hay que vigilar.</p><h2>Lo más importante</h2><ul><li>Las ventas han subido un 12&nbsp;% respecto al trimestre anterior.</li><li>Se ha abierto el canal de venta en línea.</li><li>Los costes de envío siguen altos.</li></ul><h1>2. Datos</h1><p>Las cifras principales, mes a mes:</p><table><tbody><tr><th>Mes</th><th>Ventas</th><th>Clientes nuevos</th></tr><tr><td>Octubre</td><td>18.400 €</td><td>42</td></tr><tr><td>Noviembre</td><td>21.150 €</td><td>57</td></tr><tr><td>Diciembre</td><td>24.900 €</td><td>63</td></tr></tbody></table><blockquote>«Lo que no se mide no se puede mejorar.»</blockquote><h1>3. Próximos pasos</h1><ol><li>Negociar las tarifas de envío.</li><li>Preparar la campaña de primavera.</li><li>Revisar el informe dentro de tres meses.</li></ol>"
+  }
+ },
+ {
+  "id": "acta",
+  "tipo": "texto",
+  "titulo": "Acta de reunión",
+  "nombre": "Acta de reunión",
+  "contenido": {
+   "v": 1,
+   "pagina": {
+    "tam": "A4",
+    "orient": "v",
+    "margen": "normal"
+   },
+   "html": "<p class=\"titulo\">Acta de reunión</p><p><strong>Fecha:</strong> 22 de noviembre de 2026 · <strong>Hora:</strong> 10:00 · <strong>Lugar:</strong> sala 2</p><p><strong>Asistentes:</strong> Ana, Luis y Marta</p><h2>Orden del día</h2><ol><li>Repaso de la semana anterior</li><li>Presupuesto del mes que viene</li><li>Ruegos y preguntas</li></ol><h2>Acuerdos</h2><ul><li>Se aprueba el presupuesto con un pequeño ajuste en publicidad.</li><li>La próxima reunión será el lunes a la misma hora.</li></ul><h2>Tareas</h2><ul class=\"tareas\"><li data-hecho=\"\">Enviar el acta a todo el equipo</li><li>Pedir tres presupuestos de imprenta (Luis)</li><li>Actualizar el calendario (Marta)</li></ul>"
+  }
+ }
+]

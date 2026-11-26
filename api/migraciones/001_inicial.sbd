@@ -1,0 +1,49 @@
+-- =====================================================================
+--  Migración 001 · soffice: cuentas y archivos (hojas y textos)
+-- =====================================================================
+--  Cada archivo guarda todo su contenido junto, como JSON, en «contenido»:
+--  el editor lo guarda de una vez (autoguardado) y lo vuelve a cargar
+--  entero. «vista» es un resumen pequeño (primeras celdas o primeras
+--  líneas) para pintar la miniatura del inicio sin leer el contenido.
+--  «version» sube con cada guardado: si dos ventanas editan el mismo
+--  archivo, la segunda se entera en vez de pisar a la primera.
+--  Las horas van en Europe/Madrid; las pone el servidor como parámetro.
+-- =====================================================================
+
+crear tabla ajustes {
+  clave  texto clave
+  valor  texto obligatorio
+}
+
+crear tabla usuarios {
+  id               entero clave
+  correo           texto(120) unico obligatorio
+  nombre           texto(80) obligatorio comprobar longitud(nombre) >= 1
+  hash_contrasena  texto obligatorio
+  creado_en        fechahora
+  ultimo_acceso    fechahora
+}
+
+-- Se guarda la huella del token, nunca el token.
+crear tabla sesiones {
+  token_hash  texto clave
+  usuario_id  entero obligatorio -> usuarios(id) al borrar cascada
+  expira_en   fechahora obligatorio
+}
+indexar sesiones (usuario_id)
+
+crear tabla archivos {
+  id           entero clave
+  usuario_id   entero obligatorio -> usuarios(id) al borrar cascada
+  tipo         texto(8) obligatorio comprobar tipo en ["hoja", "texto"]
+  titulo       texto(200) obligatorio
+  contenido    texto obligatorio            -- el archivo entero (JSON)
+  vista        texto                        -- resumen para la miniatura (JSON)
+  bytes        entero = 0                   -- tamaño de «contenido», para el espacio usado
+  version      entero = 1
+  destacado    logico = falso
+  creado_en    fechahora
+  cambiado_en  fechahora
+  papelera_en  fechahora                    -- nulo si no está en la papelera
+}
+indexar archivos (usuario_id)

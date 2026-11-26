@@ -1,0 +1,187 @@
+/* =====================================================================
+   shoja · la rejilla es papel blanco; la celda activa es una gota de
+   color que resbala de una celda a otra (con un pequeño rebote al
+   asentarse) y el rango se tiñe como agua.
+   ===================================================================== */
+:root { --f-celda: "DM Sans", system-ui, sans-serif; --f-mono: "DM Mono", ui-monospace, monospace; }
+@font-face { font-family: "DM Mono"; src: url("../fuentes/DMMono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("../fuentes/DMMono-500.woff2") format("woff2"); font-weight: 500 700; font-display: swap; }
+
+/* ---------- barra de fórmulas ---------- */
+.formula {
+  display: flex; align-items: flex-start; gap: var(--e2); min-width: 0;
+  padding: 5px var(--e2); border-radius: var(--r-l);
+}
+.formula__nombre {
+  width: 96px; height: 30px; flex: none; padding: 0 10px; border: 1px solid var(--linea); border-radius: var(--pastilla);
+  background: var(--hoja); font: 500 13px/1 var(--f-mono); color: var(--tinta); text-align: center;
+}
+.formula__nombre:focus { outline: none; border-color: var(--a); text-align: left; }
+.formula__fx { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--a-tinta); }
+.formula__fx .icono { width: 18px; height: 18px; }
+@media (hover: hover) { .formula__fx:hover { background: var(--a-velo); } }
+.formula__texto {
+  flex: 1; min-width: 0; height: 30px; padding: 5px 10px; border: 1px solid transparent; border-radius: var(--r-s);
+  background: transparent; font: 400 13.5px/1.45 var(--f-mono); color: var(--tinta); resize: none; overflow: hidden;
+  white-space: pre-wrap; transition: border-color var(--d-rapida), background-color var(--d-rapida);
+}
+.formula__texto:focus { outline: none; background: var(--hoja); border-color: var(--a); overflow: auto; }
+
+/* ---------- el lienzo ---------- */
+.lienzo-hoja {
+  position: relative; min-height: 0; overflow: hidden;
+  border-radius: var(--r-l); background: var(--papel); border: 1px solid var(--linea);
+  box-shadow: var(--sombra-hoja);
+}
+.rejilla {
+  --zoom: 1;
+  position: absolute; inset: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: 28px minmax(0, 1fr);
+  font: 400 calc(13.33px * var(--zoom))/1.25 var(--f-celda); color: var(--papel-tinta); color-scheme: light;
+  user-select: none; -webkit-user-select: none;
+}
+.rejilla__esquina { grid-area: 1 / 1; background: var(--papel-cabeza); border-right: 1px solid var(--papel-linea); border-bottom: 1px solid var(--papel-linea); cursor: pointer; position: relative; z-index: 3; }
+.rejilla__esquina::after { content: ""; position: absolute; right: 6px; bottom: 6px; border: 5px solid transparent; border-right-color: var(--papel-cabeza-tinta); border-bottom-color: var(--papel-cabeza-tinta); opacity: .5; border-radius: 0 0 3px 0; }
+.rejilla__cols, .rejilla__filas { position: relative; overflow: hidden; background: var(--papel-cabeza); z-index: 2; }
+.rejilla__cols { grid-area: 1 / 2; border-bottom: 1px solid var(--papel-linea); }
+.rejilla__filas { grid-area: 2 / 1; border-right: 1px solid var(--papel-linea); }
+.rejilla__pista { position: absolute; inset: 0; will-change: transform; }
+.hc, .hf {
+  position: absolute; display: grid; place-items: center; font: 500 11.5px/1 var(--f-texto); color: var(--papel-cabeza-tinta);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.hc { top: 0; bottom: 0; border-right: 1px solid var(--papel-linea); }
+.hf { left: 0; right: 0; border-bottom: 1px solid var(--papel-linea); font-variant-numeric: tabular-nums; }
+.hc.sel, .hf.sel { background: color-mix(in oklab, var(--a) 16%, var(--papel-cabeza)); color: var(--a-tinta); font-weight: 700; }
+.hc.todo, .hf.todo { background: color-mix(in oklab, var(--a) 34%, var(--papel-cabeza)); color: var(--a-tinta); font-weight: 700; }
+.hc .borde { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 1; }
+.hf .borde { position: absolute; left: 0; right: 0; bottom: -4px; height: 8px; cursor: row-resize; z-index: 1; }
+.hc .borde::after, .hf .borde::after { content: ""; position: absolute; background: var(--a); opacity: 0; border-radius: 2px; transition: opacity 120ms; }
+.hc .borde::after { top: 5px; bottom: 5px; left: 3px; width: 2px; }
+.hf .borde::after { left: 8px; right: 8px; top: 3px; height: 2px; }
+@media (hover: hover) { .hc .borde:hover::after, .hf .borde:hover::after { opacity: 1; } }
+.rejilla__cuerpo {
+  grid-area: 2 / 2; position: relative; overflow: auto; overscroll-behavior: contain;
+  cursor: cell; touch-action: pan-x pan-y; scrollbar-width: thin; scrollbar-color: var(--linea-fuerte) transparent;
+}
+.rejilla__tam { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rejilla__lineas, .rejilla__capa, .rejilla__refs { position: absolute; left: 0; top: 0; pointer-events: none; }
+.lv, .lh { position: absolute; display: block; background: var(--papel-linea); }
+.lv { width: 1px; }
+.lh { height: 1px; }
+
+/* ---------- celdas ---------- */
+.c {
+  position: absolute; display: flex; align-items: center; padding: 0 5px; overflow: hidden;
+  white-space: pre; box-sizing: border-box; border-right: 1px solid transparent;
+}
+.c .t { overflow: hidden; text-overflow: clip; }
+.c.al-der { justify-content: flex-end; text-align: right; }
+.c.al-centro { justify-content: center; text-align: center; }
+.c.va-arriba { align-items: flex-start; padding-top: 3px; }
+.c.va-abajo { align-items: flex-end; padding-bottom: 3px; }
+.c.b { font-weight: 600; }
+.c.i { font-style: italic; }
+.c.w { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.25; }
+.c.w .t { overflow: visible; }
+.c.err { color: var(--negativo); font-weight: 500; font-size: .92em; }
+.c.sale { overflow: visible; z-index: 1; }
+.c.sale .t { white-space: pre; }
+.c.unida { background: var(--papel); z-index: 1; }
+.c:not(.al-izq):not(.w) { font-variant-numeric: tabular-nums; }
+
+/* ---------- la selección: la gota ---------- */
+.rejilla__rango, .rejilla__activa, .rejilla__copia, .rejilla__relleno, .rejilla__asa, .ref { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rejilla__rango {
+  border-radius: 6px; background: color-mix(in oklab, var(--a) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a) 55%, transparent);
+  transition: transform 140ms var(--suave), width 140ms var(--suave), height 140ms var(--suave);
+  z-index: 2;
+}
+.rejilla__activa {
+  margin: -1px 0 0 -1px; border-radius: 7px; z-index: 3;
+  border: 2px solid var(--a);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--a) 20%, transparent), inset 0 1px 0 oklch(100% 0 0 / .9), 0 6px 14px -8px var(--a);
+  transition: transform 230ms var(--gota), width 230ms var(--gota), height 230ms var(--gota);
+}
+/* el brillo de la gota */
+.rejilla__activa::after {
+  content: ""; position: absolute; top: 2px; left: 3px; width: 7px; height: 3px; border-radius: 3px;
+  background: oklch(100% 0 0 / .85); filter: blur(.3px);
+}
+.rejilla__activa.quieta, .rejilla__rango.quieta { transition: none; }
+.rejilla__asa {
+  width: 11px; height: 11px; margin: -1px 0 0 -1px; border-radius: 50%; z-index: 4; pointer-events: auto; cursor: crosshair;
+  background: radial-gradient(circle at 35% 30%, oklch(100% 0 0 / .9) 0 18%, var(--a) 55%); border: 2px solid var(--papel);
+  box-shadow: 0 2px 6px -1px var(--a);
+  transition: transform 140ms var(--suave);
+  touch-action: none;
+}
+.rejilla__copia {
+  border-radius: 6px; z-index: 2; margin: -1px 0 0 -1px;
+  background:
+    repeating-linear-gradient(90deg, var(--a) 0 6px, transparent 6px 12px) top / 200% 2px no-repeat,
+    repeating-linear-gradient(90deg, var(--a) 0 6px, transparent 6px 12px) bottom / 200% 2px no-repeat,
+    repeating-linear-gradient(0deg, var(--a) 0 6px, transparent 6px 12px) left / 2px 200% no-repeat,
+    repeating-linear-gradient(0deg, var(--a) 0 6px, transparent 6px 12px) right / 2px 200% no-repeat;
+  animation: hormigas 1.2s linear infinite;
+}
+@keyframes hormigas { to { background-position: 12px 0, -12px 100%, 0 -12px, 100% 12px; } }
+.rejilla__relleno { border: 2px dashed var(--tinta-3); border-radius: 6px; z-index: 3; margin: -1px 0 0 -1px; }
+.ref { border: 2px solid var(--color); border-radius: 5px; background: color-mix(in oklab, var(--color) 9%, transparent); z-index: 2; margin: -1px 0 0 -1px; }
+
+/* ---------- el editor de la celda ---------- */
+.rejilla__editor {
+  position: absolute; left: 0; top: 0; z-index: 1; margin: 0; padding: 0 5px; border: 0; outline: none; resize: none; overflow: hidden;
+  opacity: 0; pointer-events: none; background: var(--papel); color: var(--papel-tinta);
+  font: inherit; font-size: calc(13.33px * var(--zoom)); white-space: pre; caret-color: var(--a);
+}
+.rejilla__editor.editando {
+  opacity: 1; pointer-events: auto; z-index: 6; padding: 4px 5px; line-height: 1.3; border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--a), 0 0 0 5px color-mix(in oklab, var(--a) 18%, transparent), 0 12px 28px -14px oklch(20% 0.05 var(--h) / .5);
+  cursor: text; user-select: text; -webkit-user-select: text;
+}
+.rejilla__medidor { position: absolute; left: -9999px; top: 0; visibility: hidden; padding: 0; line-height: 1.25; }
+
+/* ---------- autocompletado de funciones ---------- */
+.rejilla__ayuda {
+  position: fixed; z-index: 70; min-width: 260px; max-width: min(440px, calc(100vw - 24px)); padding: var(--e1);
+  border-radius: var(--r-m); background: var(--cristal-fuerte); font-size: var(--t-s);
+}
+.sugerencia { display: grid; gap: 1px; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-s); background: transparent; text-align: left; color: var(--tinta); }
+.sugerencia b { font: 600 12.5px/1.3 var(--f-mono); }
+.sugerencia span { font-size: 12px; color: var(--tinta-3); }
+.sugerencia[aria-selected="true"] { background: var(--a-velo); }
+.sugerencia[aria-selected="true"] b { color: var(--a-tinta); }
+@media (hover: hover) { .sugerencia:hover { background: var(--a-velo); } }
+.firma { display: grid; gap: 3px; padding: 7px 10px; }
+.firma code { font: 400 12.5px/1.4 var(--f-mono); color: var(--tinta-2); }
+.firma code b { color: var(--a-tinta); font-weight: 600; }
+.firma span { font-size: 12px; color: var(--tinta-3); }
+
+/* ---------- pie: hojas, resumen y zoom ---------- */
+.pestanas__caja { position: relative; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.pestanas { position: relative; z-index: 1; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.pestanas::-webkit-scrollbar { display: none; }
+.pestana {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; flex: none; height: 36px; padding: 0 16px;
+  border: 0; border-radius: var(--pastilla); background: transparent; color: var(--tinta-2); font-size: var(--t-s); font-weight: 500; white-space: nowrap;
+  transition: color var(--d) ease;
+}
+.pestana[data-color]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-hoja); }
+.pestana[aria-selected="true"] { color: var(--a-tinta); font-weight: 650; }
+@media (hover: hover) { .pestana:not([aria-selected="true"]):hover { color: var(--tinta); } }
+.pestanas__gota {
+  position: absolute; left: 0; top: 0; height: 36px; border-radius: var(--pastilla); z-index: 0;
+  background: var(--hoja); box-shadow: var(--sombra-baja), inset 0 -2px 0 color-mix(in oklab, var(--a) 70%, transparent);
+  transition: transform var(--d-lenta) var(--gota), width var(--d-lenta) var(--gota);
+}
+.pie__resumen { border: 0; background: transparent; padding: 0 var(--e3); font-size: var(--t-xs); color: var(--tinta-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: var(--pastilla); min-height: 32px; }
+@media (hover: hover) { .pie__resumen:hover { background: var(--a-velo); } }
+@media (max-width: 720px) { .pie__resumen, .pie__zooms { display: none; } }
+
+
+/* ---------- imprimir ---------- */
+.impresion__titulo { font: 600 13pt "DM Sans", sans-serif; margin: 0 0 8pt; }
+.impresion__tabla { border-collapse: collapse; table-layout: fixed; font: 10pt "DM Sans", sans-serif; }
+.impresion__tabla td { padding: 2px 5px; overflow: hidden; border: .5pt solid #e3e3e3; }
+.buscador { top: 180px; }
