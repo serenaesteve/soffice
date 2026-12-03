@@ -52,6 +52,22 @@ Publicado en **https://soffice.serenaesteve.com**.
   - `[] ` para una lista de tareas.
 - **Al pegar** desde Word, Google Docs o una web se queda el formato útil y se limpia el resto.
 
+## Marea · la IA de soffice
+
+Marea no quiere ser un asistente de chat pegado al lado: está dentro de lo que ya haces y todo lo que propone se puede ver antes de aplicarlo y deshacer. Funciona **en el propio servidor**, con un modelo de lenguaje abierto ([Ollama](https://ollama.com) con qwen2.5 7b, sin tarjeta gráfica): no depende de ninguna empresa y lo que le pides no sale de ahí.
+
+- **shoja · fórmulas hablando:** escribes «la media de los gastos de ocio» (en el panel de Marea, o `?la media de los gastos de ocio` directamente en una celda) y propone la fórmula en español, con su explicación y lo que daría en esa celda. También explica la fórmula de una celda y, si da error, busca la causa y propone el arreglo.
+- **De la hoja al informe:** desde una hoja, Marea redacta un documento de stexto con lo que dicen los datos: resumen, lo que destaca y conclusiones, más las tablas.
+- **stexto · escribir mejor:** al seleccionar texto aparece Marea para dejarlo más claro, más formal, más cercano, más corto, corregir las faltas o resumirlo. También sigue escribiendo a partir de lo que llevas, resume el documento entero o saca una tabla (una hoja nueva) de un texto con datos.
+- **Créalo con Marea:** en el inicio, una frase («los gastos de un viaje de cuatro días a Roma», «una carta para pedir una beca») y Marea crea la hoja o el documento.
+
+Un modelo pequeño se equivoca más que uno grande, así que Marea está hecha para que eso se note poco:
+
+- **Fórmulas:** las escribe en inglés (es lo que mejor conoce) y las traduce soffice con su propio traductor. El motor de shoja las prueba antes de enseñarlas y, si no funcionan, se las devuelve a Marea con el motivo para que escriba otra.
+- **Informes:** las tablas y las cifras (totales, medias, máximos y mínimos) las calcula soffice. Marea solo redacta, con esas cifras, y el informe dice que lo ha escrito la IA.
+- **Hojas nuevas:** Marea responde en un formato de líneas muy sencillo y la hoja (estilos, euros, fechas, totales con fórmulas) la construye soffice.
+- **Respuestas:** llegan en directo, palabra a palabra, y las peticiones esperan su turno en una cola. Hay un límite de usos por cuenta y día.
+
 ## Lo común
 
 - **Inicio:**
@@ -69,15 +85,18 @@ Publicado en **https://soffice.serenaesteve.com**.
 python3 servidor.py --demo          # http://127.0.0.1:8107 · demo@soffice.local / soffice-demo
 ```
 
+Para Marea hace falta [Ollama](https://ollama.com) con el modelo: `ollama pull qwen2.5:7b`. Se puede cambiar con `--ia-modelo` (y `--ia-url`, `--ia-usos`); con `--sin-ia`, soffice funciona igual pero sin Marea.
+
 Sin dependencias: Python 3.10+ y SBD, copiado en `sbd/`. Los datos van a `./datos`, en la base `soffice`. Si existe `datos/sbd.json`, usa un servidor de SBD en vez de la base local.
 
 ## Pruebas
 
 ```bash
-python3 -m unittest discover -s pruebas -t .     # servidor, Excel y Word (22)
+python3 -m unittest discover -s pruebas -t .     # servidor, Excel, Word y Marea (27)
 node pruebas/motor.test.mjs                      # motor de cálculo y modelo de shoja (22 grupos)
-python pruebas/navegador.py                      # de punta a punta en Chromium, con Playwright (17)
-python pruebas/produccion.py                     # la web publicada, con una cuenta temporal que borra al acabar
+python pruebas/navegador.py                      # de punta a punta en Chromium, con Playwright (20)
+python pruebas/produccion.py                     # la web publicada (también Marea), con una cuenta temporal que borra al acabar
+python3 pruebas/comparar_modelos.py qwen2.5:7b   # compara modelos de Ollama para Marea con las mismas fórmulas
 ```
 
 - **`pruebas/ejemplos`:** un .xlsx, un .docx y un .csv hechos con otros programas, para comprobar que soffice los abre bien. Se vuelven a generar con `crear_ejemplos.py`, que necesita openpyxl y python-docx; soffice no las usa.
@@ -106,6 +125,7 @@ El servicio `soffice.service` escucha en 127.0.0.1:8107 detrás de Apache, que p
   - `formato.js`: cómo se ve cada valor y cómo se entiende lo que se escribe.
   - `modelo.js`: los cambios con su historial.
   - `rejilla.js`: la rejilla. Solo pinta lo que se ve, así que aguanta hojas grandes.
+- **`api/ia.py`:** Marea: la cola, el límite por cuenta, las instrucciones de cada tarea y lo que convierte sus respuestas en fórmulas, hojas y documentos. `web/js/marea.js` lee las respuestas en directo y pinta el panel. Las pruebas usan un Ollama de mentira (`pruebas/ollama_falso.py`) que responde al instante.
 - **`web/js/texto/`:** stexto, con su paginación y un historial propio de deshacer. `limpiar.js` deja el HTML solo con lo que el editor sabe pintar y guardar.
 - **Seguridad:**
   - contraseñas con PBKDF2 y sesión en cookie HttpOnly;

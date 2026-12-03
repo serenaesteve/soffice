@@ -31,7 +31,7 @@ RAIZ = Path(__file__).resolve().parent
 WEB = RAIZ / "web"
 sys.path.insert(0, str(RAIZ))
 
-from api import archivos as ar, seguridad  # noqa: E402
+from api import archivos as ar, ia, seguridad  # noqa: E402
 from api.bd import abrir as abrir_bd  # noqa: E402
 from api.ooxml import csvs, docx, xlsx  # noqa: E402
 from api.ooxml.paquete import ErrorArchivo  # noqa: E402
@@ -104,10 +104,12 @@ def nombre_de_archivo(titulo, extension):
 
 
 class Aplicacion:
-    def __init__(self, bd, publico=False):
+    def __init__(self, bd, publico=False, marea=None):
         self.bd = bd
         self.publico = publico
+        self.marea = marea                       # la IA (None: desactivada)
         self.registro = True
+        self.limite_ia = Limitador(40, 600)
         self.limite_acceso = Limitador(10, 600)
         self.limite_registro = Limitador(5, 3600)
         self.limite_importar = Limitador(60, 600)
@@ -378,6 +380,47 @@ class Aplicacion:
         raise ErrorApi(400, "Ese formato no está disponible para este archivo.")
 
 
+    # ================= Marea, la IA =================
+
+    def ia(self, yo, accion, datos, al_evento):
+        """Hace lo que pide la persona con Marea y devuelve el resultado final (lo que no es texto en directo)."""
+        m = self.marea
+        if accion == "formula":
+            return ia.formula(m, datos.get("peticion"), datos.get("tabla"), datos.get("anterior"), datos.get("fallo"), al_evento)
+        if accion == "explicar":
+            return ia.explicar(m, datos.get("formula"), datos.get("valores"), al_evento)
+        if accion == "arreglar":
+            return ia.arreglar(m, datos.get("formula"), datos.get("error"), datos.get("valores"), datos.get("tabla"), al_evento)
+        if accion == "reescribir":
+            return ia.reescribir(m, datos.get("texto"), datos.get("modo"), al_evento)
+        if accion == "crear":
+            tipo = datos.get("tipo")
+            if tipo == "hoja":
+                titulo, contenido = ia.crear_hoja(m, datos.get("peticion"), al_evento)
+            elif tipo == "texto":
+                titulo, contenido = ia.crear_documento(m, datos.get("peticion"), al_evento)
+            else:
+                raise ErrorApi(400, "Ese tipo de archivo no existe.")
+            return {**self.crear(yo, {"tipo": tipo, "titulo": titulo, "contenido": contenido}), "titulo": titulo}
+        if accion == "tabla":
+            titulo, contenido = ia.tabla_de_texto(m, datos.get("texto"), al_evento)
+            return {**self.crear(yo, {"tipo": "hoja", "titulo": titulo, "contenido": contenido}), "titulo": titulo}
+        if accion == "informe":
+            try:
+                aid = int(datos.get("id"))
+            except (TypeError, ValueError):
+                raise ErrorApi(400, "Falta la hoja del informe.") from None
+            f = self.archivo(yo, aid)
+            if f["tipo"] != "hoja":
+                raise ErrorApi(400, "Los informes se hacen a partir de una hoja de cálculo.")
+            titulo, contenido = ia.informe(m, f["titulo"], f["contenido"], al_evento)
+            return {**self.crear(yo, {"tipo": "texto", "titulo": titulo, "contenido": contenido}), "titulo": titulo}
+        raise ErrorApi(404, "Marea no sabe hacer eso.")
+
+
+ACCIONES_IA = ("formula", "explicar", "arreglar", "reescribir", "crear", "tabla", "informe")
+
+
 class Manejador(BaseHTTPRequestHandler):
     server_version = "soffice/1"
     app: Aplicacion = None
@@ -427,6 +470,39 @@ class Manejador(BaseHTTPRequestHandler):
                 self.wfile.write(datos)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
+
+    def flujo(self, trabajo):
+        """Respuesta en directo: una línea JSON por evento (cola, pensando, texto, fin o error)."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store, no-transform")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.cabeceras_seguridad()
+        self.end_headers()
+        self.close_connection = True
+
+        def enviar(evento):
+            try:
+                self.wfile.write((json.dumps(evento, ensure_ascii=False, default=str) + "\n").encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        try:
+            resultado = dict(trabajo(enviar) or {})
+            if "tipo" in resultado:                      # el tipo del archivo creado no pisa el del evento
+                resultado["archivo"] = resultado.pop("tipo")
+            enviar({**resultado, "tipo": "fin"})
+        except ia.ErrorIa as err:
+            enviar({"tipo": "error", "error": str(err)})
+        except ErrorApi as err:
+            enviar({"tipo": "error", "error": err.mensaje})
+        except SBDError as err:
+            self.log_message("SBD: %s", err)
+            enviar({"tipo": "error", "error": "La base de datos no ha podido guardar el archivo."})
+        except Exception as err:  # noqa: BLE001 - lo que falle dentro no puede dejar la respuesta a medias
+            self.log_message("Marea: %r", err)
+            enviar({"tipo": "error", "error": "Marea ha tenido un problema. Vuelve a intentarlo."})
 
     def json(self, estado, cuerpo, cookies=()):
         self.responder(estado, json.dumps(cuerpo, ensure_ascii=False, default=str).encode("utf-8"),
@@ -537,6 +613,24 @@ class Manejador(BaseHTTPRequestHandler):
             res = app.borrar_cuenta(yo, self.cuerpo())
             return self.json(200, res, [self.cookie_sesion(None)])
 
+        if ruta == "/api/ia" and metodo == "GET":
+            return self.json(200, app.marea.estado(yo["id"]) if app.marea else {"activa": False})
+        m = re.fullmatch(r"/api/ia/([a-z]+)", ruta)
+        if m and metodo == "POST":
+            accion = m.group(1)
+            if accion not in ACCIONES_IA:
+                raise ErrorApi(404, "Marea no sabe hacer eso.")
+            if not app.marea:
+                raise ErrorApi(503, "Marea, la IA de soffice, no está activada en este servidor.")
+            if not app.limite_ia.permitir(self.ip()):
+                raise ErrorApi(429, "Demasiadas peticiones a Marea seguidas. Espera unos minutos.")
+            datos = self.cuerpo()
+            try:
+                app.marea.gastar(yo["id"])
+            except ia.ErrorIa as err:
+                raise ErrorApi(err.estado, str(err)) from None
+            return self.flujo(lambda al_evento: app.ia(yo, accion, datos, al_evento))
+
         if ruta == "/api/archivos":
             if metodo == "GET":
                 return self.json(200, app.mis_archivos(yo))
@@ -597,11 +691,11 @@ class Manejador(BaseHTTPRequestHandler):
         self.responder(200, destino.read_bytes(), tipo, cache=cache)
 
 
-def crear_servidor(dir_datos, host="127.0.0.1", puerto=8107, publico=False):
+def crear_servidor(dir_datos, host="127.0.0.1", puerto=8107, publico=False, marea=None):
     Path(dir_datos).mkdir(parents=True, exist_ok=True)
     bd = abrir_bd(dir_datos)
     bd.preparar()
-    app = Aplicacion(bd, publico)
+    app = Aplicacion(bd, publico, marea)
     manejador = type("ManejadorSoffice", (Manejador,), {"app": app})
     servidor = ThreadingHTTPServer((host, puerto), manejador)
     servidor.daemon_threads = True
@@ -617,9 +711,14 @@ def main():
     parser.add_argument("--demo", action="store_true", help="si no hay cuentas, crea una de ejemplo con archivos inventados")
     parser.add_argument("--sin-registro", action="store_true", help="no deja crear cuentas nuevas desde la web")
     parser.add_argument("--sin-copias", action="store_true", help="no hace la copia diaria de la base en datos/.copias")
+    parser.add_argument("--sin-ia", action="store_true", help="sin Marea, la IA")
+    parser.add_argument("--ia-url", default=os.environ.get("SOFFICE_IA_URL", ia.URL), help="dónde está Ollama")
+    parser.add_argument("--ia-modelo", default=os.environ.get("SOFFICE_IA_MODELO", ia.MODELO), help="el modelo de Ollama que usa Marea")
+    parser.add_argument("--ia-usos", type=int, default=ia.USOS_DIA, help="peticiones a Marea por cuenta y día")
     args = parser.parse_args()
 
-    servidor, app, bd = crear_servidor(args.datos, args.host, args.puerto, args.publico)
+    marea = None if args.sin_ia else ia.Marea(args.ia_url, args.ia_modelo, args.ia_usos)
+    servidor, app, bd = crear_servidor(args.datos, args.host, args.puerto, args.publico, marea)
     app.registro = not args.sin_registro
     if args.demo:
         from api import demo
@@ -647,7 +746,8 @@ def main():
 
     signal.signal(signal.SIGTERM, al_parar)
     signal.signal(signal.SIGINT, al_parar)
-    print(f"soffice en http://{args.host}:{args.puerto} · {bd.descripcion}", flush=True)
+    print(f"soffice en http://{args.host}:{args.puerto} · {bd.descripcion}"
+          f" · Marea: {'desactivada' if not marea else f'{marea.modelo} en {marea.url}' + ('' if marea.disponible() else ' (todavía no responde)')}", flush=True)
     try:
         servidor.serve_forever()
     finally:

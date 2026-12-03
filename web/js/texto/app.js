@@ -2,6 +2,7 @@
 import { api, h, icono, avisar, abrirMenu, cerrarMenu, dialogo, confirmar, reducido } from "../util.js";
 import { abrir, Guardado, barraDocumento, menuEn, selectorColor, verAtajos, CTRL } from "../comun.js";
 import { limpiarHTML, serializar, TAMANOS_PT } from "./limpiar.js";
+import { estadoMarea, abrirPanel, cerrarPanel, preguntar, perla, botonAccion } from "../marea.js";
 
 const raiz = document.getElementById("app");
 const FUENTES = ["DM Sans", "Playfair Display", "DM Mono", "Georgia", "Arial", "Times New Roman", "Verdana", "Courier New"];
@@ -61,7 +62,11 @@ function iniciar({ yo, archivo: a }) {
   editor.focus();
   colocarCursor(editor.firstChild, 0);
   addEventListener("ver-atajos", mostrarAtajos);
-  document.addEventListener("selectionchange", () => { if (editor.contains(document.getSelection()?.anchorNode)) { actualizarCinta(); mostrarFlotante(); } });
+  document.addEventListener("selectionchange", () => {
+    if (editor.contains(document.getSelection()?.anchorNode)) { actualizarCinta(); mostrarFlotante(); }
+    pastillaMarea();
+  });
+  estadoMarea().then((e) => { ui.mareaActiva = !!e?.activa; if (ui.mareaActiva) ui.marea.hidden = false; });
   document.addEventListener("keydown", (e) => {
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && e.key.toLowerCase() === "p") { e.preventDefault(); imprimir(); }
@@ -286,6 +291,7 @@ function alTeclear(e) {
   if (ctrl && k === "i") { e.preventDefault(); return comando("italic"); }
   if (ctrl && k === "u") { e.preventDefault(); return comando("underline"); }
   if (ctrl && k === "k") { e.preventDefault(); return enlace(); }
+  if (ctrl && k === "j") { e.preventDefault(); if (ui.mareaActiva) abrirMarea(); return; }
   if (ctrl && e.shiftKey && k === "x") { e.preventDefault(); return comando("strikeThrough"); }
   if (ctrl && e.shiftKey && (k === "7" || k === "&")) { e.preventDefault(); return lista("ol"); }
   if (ctrl && e.shiftKey && (k === "8" || k === "*")) { e.preventDefault(); return lista("ul"); }
@@ -744,6 +750,7 @@ function construirCinta() {
     boton("tabla", "Tabla", selectorTabla, { conMenu: true }),
     boton("puntos", "Más", menuMas, { conMenu: true }),
     boton("lupa", "Buscar y reemplazar", () => buscar(), { atajo: `${CTRL}+F` }),
+    botonMarea(),
   );
 }
 function menuEstilos(b) {
@@ -997,9 +1004,189 @@ function mostrarAtajos() {
     [`${CTRL} + Alt + 1 / 2 / 3`, "Encabezado 1, 2 o 3"], [`${CTRL} + Alt + 0`, "Texto normal"],
     [`${CTRL} + Mayús + 7 / 8`, "Lista numerada o con viñetas"], ["Tab / Mayús + Tab", "Más o menos sangría en una lista"],
     [`${CTRL} + Mayús + L / E / R / J`, "Alinear: izquierda, centro, derecha, justificar"], [`${CTRL} + Intro`, "Salto de página"],
-    [`${CTRL} + \\`, "Quitar el formato"], [`${CTRL} + Z / Y`, "Deshacer y rehacer"], [`${CTRL} + F`, "Buscar y reemplazar"], [`${CTRL} + P`, "Imprimir o guardar en PDF"],
+    [`${CTRL} + J`, "Abrir Marea, la IA"], [`${CTRL} + \\`, "Quitar el formato"], [`${CTRL} + Z / Y`, "Deshacer y rehacer"], [`${CTRL} + F`, "Buscar y reemplazar"], [`${CTRL} + P`, "Imprimir o guardar en PDF"],
     ["- espacio", "Empieza una lista"], ["1. espacio", "Empieza una lista numerada"], ["# espacio", "Encabezado (## y ### para los otros)"], ["> espacio", "Cita"], ["[] espacio", "Lista de tareas"],
   ]);
+}
+
+// =====================================================================
+//  Marea, la IA
+// =====================================================================
+const MODOS = [["claro", "Más claro"], ["corregir", "Corregir"], ["corto", "Más corto"], ["formal", "Más formal"], ["cercano", "Más cercano"], ["resumir", "Resumir"]];
+const escHtml = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function botonMarea() {
+  const b = h("button.cinta__marea", { type: "button", hidden: true, "aria-haspopup": "dialog", "aria-expanded": "false", title: `Marea, la IA de soffice (${CTRL}+J)` }, perla(), h("span", "Marea"));
+  b.addEventListener("pointerdown", (e) => e.preventDefault());
+  b.addEventListener("click", () => (b.getAttribute("aria-expanded") === "true" ? cerrarPanel() : abrirMarea()));
+  ui.marea = b;
+  return b;
+}
+
+// El texto de un rango, con una línea en blanco entre párrafos
+function textoDeRango(rango) {
+  const caja = document.createElement("div");
+  caja.append(rango.cloneContents());
+  const bloques = [...caja.querySelectorAll("p, h1, h2, h3, li, blockquote, pre, td, th")].filter((b) => !b.querySelector("p, li"));
+  if (!bloques.length) return caja.textContent.trim();
+  return bloques.map((b) => b.textContent.trim()).filter(Boolean).join("\n\n");
+}
+function rangoActual() {
+  const s = document.getSelection();
+  if (!s?.rangeCount || !editor.contains(s.anchorNode)) return ui.ultimoRango?.cloneRange() || null;
+  return s.getRangeAt(0).cloneRange();
+}
+
+// La pastilla que aparece al seleccionar texto
+function pastillaMarea() {
+  ui.pastilla?.remove();
+  ui.pastilla = null;
+  if (!ui.mareaActiva || document.querySelector(".marea")) return;
+  const s = document.getSelection();
+  if (!s?.rangeCount || s.isCollapsed || !editor.contains(s.anchorNode)) return;
+  const rango = s.getRangeAt(0);
+  if (rango.toString().trim().length < 3) return;
+  const caja = rango.getBoundingClientRect();
+  if (!caja.width && !caja.height) return;
+  const abrirCon = (modo) => () => { const r = rango.cloneRange(); ui.pastilla?.remove(); ui.pastilla = null; reescribirCon(modo, r); };
+  const el = h("div.marea-seleccion.cristal", { role: "toolbar", "aria-label": "Marea" },
+    h("button.marea-seleccion__abrir", { type: "button", onclick: () => { const r = rango.cloneRange(); ui.pastilla?.remove(); abrirMarea({ rango: r }); } }, perla(), "Marea"),
+    ...MODOS.slice(0, 3).map(([m, texto]) => h("button.marea__chip", { type: "button", onclick: abrirCon(m) }, texto)));
+  el.addEventListener("pointerdown", (e) => e.preventDefault());
+  document.body.append(el);
+  const arriba = caja.top - el.offsetHeight - 10;
+  el.style.top = `${arriba > 120 ? arriba : caja.bottom + 10}px`;
+  el.style.left = `${Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, caja.left + caja.width / 2 - el.offsetWidth / 2))}px`;
+  ui.pastilla = el;
+}
+
+function abrirMarea({ rango = null } = {}) {
+  ui.pastilla?.remove();
+  rango ??= rangoActual();
+  const conSeleccion = rango && !rango.collapsed && rango.toString().trim().length > 2;
+  const panel = abrirPanel({ titulo: "Marea", subtitulo: conSeleccion ? "Con el texto que has seleccionado" : "Para escribir mejor y más rápido", alCerrar: () => { ui.marea.setAttribute("aria-expanded", "false"); } });
+  ui.marea.setAttribute("aria-expanded", "true");
+  if (conSeleccion) {
+    panel.cuerpo.append(h("p.rotulo", "Reescribir la selección"),
+      h("div.marea__chips", MODOS.map(([m, texto]) => h("button.marea__chip", { type: "button", onclick: () => reescribirCon(m, rango, panel) }, texto))),
+      h("div.marea__separador"),
+      opcionMarea("hoja", "Sacar una tabla", "Marea ordena los datos del texto en una hoja nueva", () => sacarTabla(panel, rango)));
+  } else {
+    panel.cuerpo.append(
+      opcionMarea("documento", "Seguir escribiendo", "Uno o dos párrafos más, con tu estilo", () => continuar(panel, rango)),
+      opcionMarea("lista", "Resumir el documento", "Lo importante en pocas frases", () => resumirDocumento(panel)),
+      h("p.marea__contexto", "Selecciona un trozo de texto para que Marea lo reescriba, lo corrija o saque una tabla de él."));
+  }
+}
+function opcionMarea(ic, titulo, detalle, alPulsar) {
+  const b = h("button.marea__opcion", { type: "button" }, icono(ic), h("span", titulo, h("small", detalle)));
+  b.addEventListener("pointerdown", (e) => e.preventDefault());
+  b.addEventListener("click", alPulsar);
+  return b;
+}
+
+async function reescribirCon(modo, rango, panel = null) {
+  panel ??= abrirPanel({ titulo: "Marea", subtitulo: "Con el texto que has seleccionado", alCerrar: () => ui.marea.setAttribute("aria-expanded", "false") });
+  ui.marea.setAttribute("aria-expanded", "true");
+  const nombre = MODOS.find(([m]) => m === modo)?.[1] || modo;
+  const res = await preguntar(panel, "reescribir", { texto: textoDeRango(rango), modo }, { etiqueta: nombre });
+  if (!res) return;
+  const nuevo = res.fin.texto;
+  res.texto.textContent = nuevo;
+  res.acciones.replaceChildren(
+    modo !== "resumir" ? botonAccion("Sustituir", () => { sustituir(rango, nuevo); res.acciones.replaceChildren(h("span.marea__contexto", "Hecho. Ctrl+Z lo deshace.")); }, { principal: true, ic: "check" }) : null,
+    botonAccion(modo === "resumir" ? "Insertar debajo" : "Debajo", () => { insertarDespues(rango, nuevo); res.acciones.replaceChildren(h("span.marea__contexto", "Añadido debajo.")); }, { principal: modo === "resumir", ic: "filaabajo" }),
+    botonAccion("Copiar", () => navigator.clipboard?.writeText(nuevo).then(() => avisar("Copiado.", { ms: 1400 })), { ic: "copiar" }),
+    botonAccion("Otra vez", () => reescribirCon(modo, rango, panel), { ic: "restaurar" }));
+}
+function parrafosHtml(texto) {
+  return texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${escHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
+}
+// El triple clic selecciona hasta el principio del párrafo siguiente: se recorta para no juntar párrafos
+function recortarRango(rango) {
+  const r = rango.cloneRange();
+  const bloque = (n) => { let x = n.nodeType === 3 ? n.parentNode : n; while (x && x !== editor && !/^(P|H1|H2|H3|LI|BLOCKQUOTE|PRE|TD|TH)$/.test(x.tagName)) x = x.parentNode; return x; };
+  const fin = bloque(r.endContainer), ini = bloque(r.startContainer);
+  if (fin && ini && fin !== ini && fin !== editor) {
+    const antes = document.createRange();
+    antes.setStart(fin, 0);
+    antes.setEnd(r.endContainer, r.endOffset);
+    if (!antes.toString().length) {
+      let previo = fin.previousElementSibling;
+      while (previo && !previo.textContent && previo.previousElementSibling) previo = previo.previousElementSibling;
+      if (previo) r.setEnd(previo, previo.childNodes.length);
+    }
+  }
+  return r;
+}
+function sustituir(rango, texto) {
+  rango = recortarRango(rango);
+  editor.focus({ preventScroll: true });
+  const s = document.getSelection(); s.removeAllRanges(); s.addRange(rango);
+  accion(() => {
+    const parrafos = texto.split(/\n\s*\n/).filter((p) => p.trim());
+    if (parrafos.length <= 1) document.execCommand("insertText", false, texto.replace(/\s*\n\s*/g, " ").trim());
+    else document.execCommand("insertHTML", false, parrafosHtml(texto));
+    for (const p of editor.querySelectorAll("p > p")) p.replaceWith(...p.childNodes);
+  }, { foco: false });
+}
+// El bloque de arriba del todo (párrafo, lista o tabla) donde acaba un rango
+function bloqueDeArriba(nodo) {
+  let n = nodo?.nodeType === 3 ? nodo.parentNode : nodo;
+  while (n && n.parentNode !== editor) n = n.parentNode;
+  return n && n !== editor ? n : editor.lastElementChild;
+}
+function insertarDespues(rango, texto) {
+  const tras = rango ? bloqueDeArriba(rango.endContainer) : editor.lastElementChild;
+  accion(() => {
+    const caja = document.createElement("template");
+    caja.innerHTML = parrafosHtml(texto);
+    const nuevos = [...caja.content.childNodes];
+    tras.after(...nuevos);
+    const ultimo = nuevos.at(-1);
+    if (ultimo) colocarCursor(ultimo, ultimo.childNodes.length);
+  }, { foco: false });
+  editor.focus({ preventScroll: true });
+}
+async function continuar(panel, rango) {
+  const r = document.createRange();
+  r.setStart(editor, 0);
+  if (rango) r.setEnd(rango.endContainer, rango.endOffset); else r.setEnd(editor, editor.childNodes.length);
+  const antes = textoDeRango(r);
+  const res = await preguntar(panel, "reescribir", { texto: antes, modo: "continuar" }, { etiqueta: "Seguir escribiendo" });
+  if (!res) return;
+  const nuevo = res.fin.texto;
+  res.texto.textContent = nuevo;
+  res.acciones.replaceChildren(
+    botonAccion("Añadirlo", () => { insertarDespues(rango, nuevo); res.acciones.replaceChildren(h("span.marea__contexto", "Añadido. Ctrl+Z lo deshace.")); }, { principal: true, ic: "check" }),
+    botonAccion("Otra versión", () => continuar(panel, rango), { ic: "restaurar" }));
+}
+async function resumirDocumento(panel) {
+  const r = document.createRange();
+  r.selectNodeContents(editor);
+  const res = await preguntar(panel, "reescribir", { texto: textoDeRango(r), modo: "resumir" }, { etiqueta: "Resumen del documento" });
+  if (!res) return;
+  const nuevo = res.fin.texto;
+  res.texto.textContent = nuevo;
+  res.acciones.replaceChildren(
+    botonAccion("Ponerlo al principio", () => {
+      // detrás del título y el subtítulo, si los hay
+      let tras = null;
+      for (const b of editor.children) { if (b.matches("p.titulo, p.subtitulo")) tras = b; else break; }
+      accion(() => {
+        const caja = document.createElement("template");
+        caja.innerHTML = `<h2>Resumen</h2>${parrafosHtml(nuevo)}`;
+        if (tras) tras.after(caja.content); else editor.prepend(caja.content);
+      }, { foco: false });
+      res.acciones.replaceChildren(h("span.marea__contexto", "Puesto al principio. Ctrl+Z lo deshace."));
+    }, { principal: true, ic: "check" }),
+    botonAccion("Copiar", () => navigator.clipboard?.writeText(nuevo).then(() => avisar("Copiado.", { ms: 1400 })), { ic: "copiar" }));
+}
+async function sacarTabla(panel, rango) {
+  const res = await preguntar(panel, "tabla", { texto: textoDeRango(rango) }, { etiqueta: "Tabla nueva", oculto: true });
+  if (!res) return;
+  res.texto.textContent = `He creado la hoja «${res.fin.titulo}» con los datos del texto.`;
+  res.acciones.replaceChildren(botonAccion("Abrir la hoja", () => window.open(`/h/${res.fin.id}`, "_blank", "noopener"), { principal: true, ic: "abrir" }));
 }
 
 // ---- arranque (al final: así ya existe todo lo de arriba) ----

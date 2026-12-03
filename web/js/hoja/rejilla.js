@@ -698,6 +698,13 @@ export class Rejilla {
     this.refs.innerHTML = "";
     this.editor.classList.remove("editando");
     this.editor.value = "";
+    // «?pregunta» en una celda: no se escribe, se le pregunta a Marea
+    if (guardar && /^\?\s*\S/.test(texto) && this.op.alPreguntar) {
+      this.op.alEditar?.(null);
+      this.pintar();
+      this.op.alPreguntar(texto.replace(/^\?\s*/, ""));
+      return true;
+    }
     if (guardar && texto !== ed.original) {
       if (enRango) this.m.hacer("Escribir", () => this.m.escribirEnRango(this.hoja, this.rango, ed.c, ed.f, texto), this.estadoSel());
       else this.m.hacer("Escribir", () => this.m.escribir(this.hoja, ed.c, ed.f, texto), this.estadoSel());

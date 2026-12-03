@@ -2,6 +2,7 @@
 import { api, h, icono, avisar, abrirMenu, dialogo, confirmar, haceCuanto, plural, entrar, salir, reducido, cambiarTema, temaActual, flip } from "./util.js";
 import { APPS } from "./comun.js";
 import { Modelo } from "./hoja/modelo.js";
+import { estadoMarea, pedir, perla, ola } from "./marea.js";
 
 const raiz = document.getElementById("app");
 const estado = { yo: null, registro: true, archivos: [], filtro: "todos", orden: "fecha", busqueda: "", plantillas: null };
@@ -167,7 +168,9 @@ async function pintarNuevos() {
   if (!estado.plantillas) {
     try { estado.plantillas = await (await fetch("/js/plantillas.json")).json(); } catch { estado.plantillas = []; }
   }
-  ui.nuevos.replaceChildren(...estado.plantillas.map((p) => {
+  const marea = await estadoMarea();
+  const conMarea = marea?.activa ? [botonCrearConMarea()] : [];
+  ui.nuevos.replaceChildren(...conMarea, ...estado.plantillas.map((p) => {
     const vacia = !p.contenido;
     const b = h(`button.nuevo.nuevo--${p.tipo}${vacia ? ".nuevo--vacio" : ""}`, { type: "button", role: "listitem", "data-color": p.tipo, "aria-label": `${vacia ? "Nueva" : "Plantilla"}: ${p.titulo}` },
       h("span.nuevo__papel", vacia ? h("span.nuevo__mas", icono("mas")) : miniatura(p.tipo, vistaDe(p))),
@@ -177,6 +180,61 @@ async function pintarNuevos() {
     return b;
   }));
 }
+// ---------- crear con Marea ----------
+function botonCrearConMarea() {
+  const b = h("button.nuevo.nuevo--texto.nuevo--marea", { type: "button", role: "listitem", "aria-label": "Créalo con Marea, la IA" },
+    h("span.nuevo__papel", perla("perla--enorme")),
+    h("span.nuevo__nombre", "Créalo con Marea"),
+    h("span.nuevo__app", "con IA"));
+  b.addEventListener("click", dialogoMarea);
+  return b;
+}
+const EJEMPLOS = {
+  texto: ["Una carta para pedir una beca de estudios", "El acta de una reunión de la comunidad de vecinos", "Un currículum para un primer empleo de dependienta"],
+  hoja: ["Los gastos de un viaje de cuatro días a Roma", "Un horario de estudio para la semana de exámenes", "El control de stock de una pequeña librería"],
+};
+function dialogoMarea() {
+  let tipo = "texto";
+  const campo = h("textarea.entrada", { maxlength: 600, rows: 3, placeholder: "Cuéntale a Marea qué necesitas…", "aria-label": "Qué necesitas" });
+  const chips = h("div.marea__chips");
+  const botones = ["texto", "hoja"].map((t) => h("button", { type: "button", "aria-pressed": String(t === tipo), onclick: () => { tipo = t; botones.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === tipo))); pintarEjemplos(); }, "data-t": t }, t === "texto" ? "Documento" : "Hoja de cálculo"));
+  const pintarEjemplos = () => chips.replaceChildren(...EJEMPLOS[tipo].map((e) => h("button.marea__chip", { type: "button", onclick: () => { campo.value = e; campo.focus(); } }, e)));
+  pintarEjemplos();
+  const estadoTexto = h("span", "");
+  const estadoEl = h("p.marea__estado", { hidden: true }, ola(), estadoTexto);
+  const vista = h("div.crear-marea__vista", { "aria-live": "polite" });
+  const error = h("p.error-campo", { hidden: true, role: "alert" });
+  const nota = h("p.ayuda-campo", "Marea funciona en el servidor de soffice y nada de lo que escribes sale de él. Tarda un poco: lo vas viendo mientras escribe.");
+  const d = dialogo({
+    titulo: "Créalo con Marea",
+    cuerpo: h("div.crear-marea", h("div.crear-marea__tipos", { role: "group", "aria-label": "Qué crear" }, botones), campo, chips, estadoEl, vista, error, nota),
+    botones: [{ texto: "Cancelar", clase: "boton--fantasma" }, {
+      texto: "Crear", clase: "boton--primario", alPulsar: async (boton) => {
+        const peticion = campo.value.trim();
+        if (!peticion) { campo.focus(); return false; }
+        error.hidden = true; vista.textContent = ""; estadoEl.hidden = false; estadoTexto.textContent = "Marea está pensando…";
+        campo.disabled = true; boton.textContent = "Creando…";
+        const lento = setTimeout(() => { if (!vista.textContent) estadoTexto.textContent = "La primera vez tarda un poco más: Marea se está despertando…"; }, 9000);
+        try {
+          const fin = await pedir("crear", { tipo, peticion }, { alEvento: (ev) => {
+            if (ev.tipo === "cola") estadoTexto.textContent = `Hay ${ev.delante} ${ev.delante === 1 ? "petición" : "peticiones"} delante; enseguida va la tuya…`;
+            else if (ev.tipo === "texto") { estadoTexto.textContent = "Marea está escribiendo…"; vista.textContent += ev.t; vista.scrollTop = vista.scrollHeight; }
+          } });
+          estadoTexto.textContent = "¡Listo! Abriendo…";
+          location.href = `/${APPS[tipo].ruta}/${fin.id}`;
+          return false;
+        } catch (err) {
+          error.hidden = false; error.textContent = err.message; estadoEl.hidden = true;
+          campo.disabled = false; boton.textContent = "Crear";
+          return false;
+        } finally { clearTimeout(lento); }
+      },
+    }],
+  });
+  d.el.classList.add("dialogo--ancho");
+  setTimeout(() => campo.focus(), 40);
+}
+
 function vistaDe(p) {
   if (p._vista) return p._vista;
   if (!p.contenido) return null;

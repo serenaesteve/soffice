@@ -3,7 +3,8 @@ import { api, h, icono, avisar, abrirMenu, cerrarMenu, dialogo, confirmar, reduc
 import { abrir, Guardado, barraDocumento, menuEn, selectorColor, verAtajos, CTRL } from "../comun.js";
 import { Modelo } from "./modelo.js";
 import { Rejilla, COLORES_REF } from "./rejilla.js";
-import { nombreCelda, textoRango, leerRango, leerCelda, MAX_COLS, MAX_FILAS, letras, esFormula, clave, deClave, citarHoja } from "./motor.js";
+import { nombreCelda, textoRango, leerRango, leerCelda, MAX_COLS, MAX_FILAS, letras, esFormula, clave, deClave, citarHoja, analizar, referencias, esErr, E, Rango } from "./motor.js";
+import { estadoMarea, abrirPanel, cerrarPanel, preguntar, perla, botonAccion } from "../marea.js";
 import { mostrar, textoParaEditar } from "./formato.js";
 
 const raiz = document.getElementById("app");
@@ -48,6 +49,7 @@ function iniciar({ yo, archivo: a }) {
     alAtajo: (e) => atajo(e),
     alCopiar: (cortar) => avisar(cortar ? "Cortado: pega donde quieras moverlo." : "Copiado.", { ms: 1600 }),
     alColorear: () => {},
+    alPreguntar: (pregunta) => abrirMarea({ pregunta }),
   });
   modelo.alCambiar = (tx) => {
     if (tx?.sel && (modelo.deshacerPila.at(-1) !== tx)) {
@@ -71,6 +73,7 @@ function iniciar({ yo, archivo: a }) {
   if (sinValor || !archivo.vista) guardado.cambiado();
   rejilla.enfocar();
   addEventListener("ver-atajos", mostrarAtajos);
+  estadoMarea().then((e) => { if (e?.activa) ui.marea.hidden = false; });
   addEventListener("cambio-tema", () => rejilla.pintar());
   // el hueco de la cabecera sigue a la altura real de cada barra
   document.addEventListener("keydown", (e) => {
@@ -135,6 +138,7 @@ function construirCinta() {
     boton("funcion", "Insertar función", (b) => menuFunciones(b), { conMenu: true }),
     boton("lupa", "Buscar y reemplazar", () => buscar(), { atajo: `${CTRL}+F` }),
     boton("quitarformato", "Borrar formato", () => hacer("Borrar formato", (hj, r) => modelo.borrarFormato(hj, r))),
+    botonMarea(),
   );
 }
 
@@ -599,6 +603,7 @@ function atajo(e) {
   else if (ctrl && (k === ";" || k === ",") && !e.shiftKey) { e.preventDefault(); rejilla.empezarEdicion("entrar", new Date().toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" })); }
   else if (ctrl && e.shiftKey && k === "v") { e.preventDefault(); if (!rejilla.pegarSoloValores()) avisar(`Copia algo de esta hoja antes con ${CTRL}+C.`); }
   else if (e.altKey && (k === "=" || e.code === "Equal")) { e.preventDefault(); autosuma(); }
+  else if (ctrl && k === "j") { e.preventDefault(); if (!ui.marea.hidden) abrirMarea(); }
   else if (ctrl && k === "+") { e.preventDefault(); insertar("f", 0); }
   else if (ctrl && k === "-") { e.preventDefault(); eliminar("f"); }
 }
@@ -741,7 +746,174 @@ function mostrarAtajos() {
     [`${CTRL} + C / X / V`, "Copiar, cortar y pegar"], [`${CTRL} + Mayús + V`, "Pegar solo los valores"], [`${CTRL} + Z / Y`, "Deshacer y rehacer"],
     [`${CTRL} + B / I / U`, "Negrita, cursiva y subrayado"], ["Alt + =", "Autosuma"], [`${CTRL} + ,`, "La fecha de hoy"],
     [`${CTRL} + F`, "Buscar y reemplazar"], [`${CTRL} + P`, "Imprimir o guardar en PDF"], ["Supr", "Borrar el contenido"],
+    ["? + pregunta + Intro", "Pedirle una fórmula a Marea desde la celda"], [`${CTRL} + J`, "Abrir Marea"],
   ]);
+}
+
+// =====================================================================
+//  Marea, la IA
+// =====================================================================
+function botonMarea() {
+  const b = h("button.cinta__marea", { type: "button", hidden: true, "aria-haspopup": "dialog", "aria-expanded": "false", title: `Marea, la IA de soffice (${CTRL}+J)` }, perla(), h("span", "Marea"));
+  b.addEventListener("pointerdown", (e) => e.preventDefault());
+  b.addEventListener("click", () => (b.getAttribute("aria-expanded") === "true" ? cerrarPanel() : abrirMarea()));
+  ui.marea = b;
+  return b;
+}
+
+// Lo que Marea necesita saber de la hoja: la tabla de datos que hay junto a la celda activa
+function contextoTabla() {
+  const hj = rejilla.hoja;
+  const { c, f } = rejilla.sel;
+  const r = rejilla.rango;
+  const lleno = (cc, ff) => cc >= 0 && ff >= 0 && hj.celda(cc, ff)?.v !== undefined;
+  let base = null;
+  if (!(r.c1 === r.c2 && r.f1 === r.f2) && r.f2 < MAX_FILAS - 1 && r.c2 < MAX_COLS - 1) base = { ...r };
+  else {
+    // los datos de al lado (no la celda de destino, que puede tener ya una fórmula)
+    const cerca = [[c - 1, f], [c, f - 1], [c - 1, f - 1], [c - 2, f], [c, f - 2], [c + 1, f], [c, f + 1], [c, f]].find(([cc, ff]) => lleno(cc, ff));
+    if (cerca) base = bloqueDe(hj, cerca[0], cerca[1]);
+  }
+  if (!base) base = { c1: 0, f1: 0, c2: hj.maxC, f2: hj.maxF };
+  // si la celda de destino está pegada al bloque (debajo o a la derecha), no forma parte de los datos
+  if (base.f2 === f && base.f1 < f && !lleno(c, f)) base.f2 = f - 1;
+  const esTexto = (cc, ff) => typeof modelo.libro.valor(hj, cc, ff) === "string";
+  let conTitulos = false;
+  const anchoBloque = Math.min(base.c2, base.c1 + 25) - base.c1 + 1;
+  let textos = 0;
+  for (let cc = base.c1; cc < base.c1 + anchoBloque; cc++) if (esTexto(cc, base.f1)) textos++;
+  if (textos >= Math.max(1, Math.ceil(anchoBloque / 2)) && base.f2 > base.f1) conTitulos = true;
+  const desde = base.f1 + (conTitulos ? 1 : 0);
+  const columnas = [];
+  for (let cc = base.c1; cc < base.c1 + anchoBloque; cc++) {
+    let tipo = null;
+    const ejemplos = [];
+    for (let ff = desde; ff <= Math.min(base.f2, desde + 30); ff++) {
+      const celda = hj.celda(cc, ff);
+      const v = modelo.libro.valor(hj, cc, ff);
+      if (v === null || v === "") continue;
+      const t = typeof v === "number" ? (["moneda", "porcentaje", "fecha", "fechahora"].includes(celda?.s?.n?.t) ? celda.s.n.t.replace("fechahora", "fecha") : "numero") : typeof v === "boolean" ? "logico" : "texto";
+      tipo ??= t;
+      const m = mostrar(v, celda?.s?.n).t;
+      if (ejemplos.length < 3 && !ejemplos.includes(m)) ejemplos.push(m);
+    }
+    columnas.push({ letra: letras(cc), titulo: conTitulos ? String(modelo.libro.valor(hj, cc, base.f1) ?? "") : "", tipo: tipo || "texto", ejemplos });
+  }
+  return { desde: desde + 1, hasta: base.f2 + 1, columnas, celda: nombreCelda(c, f), rango: textoRango({ ...base, c2: base.c1 + anchoBloque - 1 }) };
+}
+
+// La prueba del motor: ¿se entiende la fórmula y qué daría en la celda de destino?
+function probarFormula(formula, c, f) {
+  let ast;
+  try { ast = analizar(formula); } catch (err) { return { fallo: `syntax error (${err.message})` }; }
+  let v;
+  try { v = modelo.libro.evaluar(ast, { hoja: rejilla.hoja, c, f }); } catch { v = E.VALOR; }
+  if (v instanceof Rango) v = v.valor(0, 0);
+  else if (Array.isArray(v)) v = v[0]?.[0] ?? null;
+  if (v === E.NOMBRE) return { fallo: "it uses a function that does not exist (use only standard Excel functions)", valor: v };
+  if (v === E.REF) return { fallo: "it points to cells or sheets that do not exist", valor: v };
+  if (v === E.VALOR) return { fallo: "it mixes text and numbers (#VALUE!)", valor: v };
+  const ref = referencias(formula)[0];
+  const fmt = ref && ref.hoja === null ? rejilla.hoja.celda(ref.c1, ref.f1)?.s?.n : null;
+  return { valor: v, texto: mostrar(v, ["moneda", "numero", "porcentaje", "fecha"].includes(fmt?.t) ? fmt : null).t };
+}
+
+function valoresDe(formula) {
+  const hj = rejilla.hoja;
+  const salida = [];
+  for (const r of referencias(formula)) {
+    if (r.hoja !== null && r.hoja.toLowerCase() !== hj.nombre.toLowerCase()) continue;
+    if (!r.rango) { salida.push({ ref: r.texto, valor: mostrar(modelo.libro.valor(hj, r.c1, r.f1), hj.celda(r.c1, r.f1)?.s?.n).t }); continue; }
+    const vals = [];
+    for (let ff = r.f1; ff <= Math.min(r.f2, hj.maxF) && vals.length < 6; ff++) for (let cc = r.c1; cc <= Math.min(r.c2, hj.maxC) && vals.length < 6; cc++) {
+      const v = modelo.libro.valor(hj, cc, ff);
+      if (v !== null && v !== "") vals.push(mostrar(v, hj.celda(cc, ff)?.s?.n).t);
+    }
+    salida.push({ ref: r.texto, valor: vals.join(", ") + (vals.length >= 6 ? ", …" : "") });
+  }
+  return salida.slice(0, 12);
+}
+
+function abrirMarea({ pregunta = "" } = {}) {
+  rejilla.terminarEdicion(true);
+  const panel = abrirPanel({ titulo: "Marea", subtitulo: "Fórmulas, explicaciones e informes", alCerrar: () => { ui.marea.setAttribute("aria-expanded", "false"); rejilla.enfocar(); } });
+  ui.marea.setAttribute("aria-expanded", "true");
+  const ctx = contextoTabla();
+  const { c, f } = rejilla.sel;
+  const destino = nombreCelda(c, f);
+  const campo = h("textarea", { placeholder: "¿Qué quieres calcular? Por ejemplo: la media de los gastos de ocio", "aria-label": "Qué quieres calcular", maxlength: 600, rows: 3 });
+  campo.value = pregunta;
+  const enviar = botonAccion("Pedir la fórmula", () => { if (campo.value.trim()) pedirFormula(panel, campo.value.trim(), ctx, c, f); }, { principal: true });
+  campo.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar.click(); } });
+  // ideas a partir de las columnas de la tabla
+  const numericas = ctx.columnas.filter((x) => ["numero", "moneda"].includes(x.tipo) && x.titulo);
+  const etiqueta = ctx.columnas.find((x) => x.tipo === "texto" && x.titulo);
+  const ideas = [];
+  if (numericas[0]) ideas.push(`el total de ${numericas[0].titulo}`, `la media de ${numericas[0].titulo}`);
+  if (numericas[0] && etiqueta) ideas.push(`${etiqueta.titulo} con ${numericas[0].titulo} más alto`);
+  const chips = ideas.length ? h("div.marea__chips", ideas.map((t) => h("button.marea__chip", { type: "button", onclick: () => { campo.value = t; enviar.click(); } }, t))) : null;
+  panel.cuerpo.append(h("div.marea__pregunta", campo, chips,
+    h("div.marea__fila", enviar, h("span.marea__contexto", "Mira ", h("code", ctx.rango), " · irá en ", h("code", destino)))));
+  // la fórmula de la celda activa
+  const celda = celdaActiva();
+  if (esFormula(celda?.v)) {
+    const v = modelo.libro.valor(rejilla.hoja, c, f);
+    panel.cuerpo.append(h("div.marea__separador"));
+    panel.cuerpo.append(opcionMarea("info", `Explícame la fórmula de ${destino}`, celda.v, () => explicarFormula(panel, celda.v)));
+    if (esErr(v)) panel.cuerpo.append(opcionMarea("aviso", `¿Por qué ${destino} da ${v.e}?`, "Marea busca el fallo y te propone el arreglo", () => arreglarFormula(panel, celda.v, v.e, ctx, c, f)));
+  }
+  panel.cuerpo.append(h("div.marea__separador"));
+  panel.cuerpo.append(opcionMarea("documento", "Hacer un informe con esta hoja", "Un documento nuevo en stexto con lo que dicen los datos", () => hacerInforme(panel)));
+  if (pregunta) enviar.click(); else setTimeout(() => campo.focus(), 60);
+}
+function opcionMarea(ic, titulo, detalle, alPulsar) {
+  const b = h("button.marea__opcion", { type: "button" }, icono(ic), h("span", titulo, h("small", detalle)));
+  b.addEventListener("click", alPulsar);
+  return b;
+}
+
+async function pedirFormula(panel, peticion, ctx, c, f, anterior = null, fallo = null) {
+  const res = await preguntar(panel, "formula", { peticion, tabla: ctx, anterior, fallo }, { etiqueta: anterior ? "Otra propuesta" : "Tu fórmula", oculto: true });
+  if (!res) return;
+  const { fin, texto, acciones, tarjeta } = res;
+  const prueba = probarFormula(fin.formula, c, f);
+  if (prueba.fallo && !anterior) {
+    // la primera propuesta no funciona en el motor: se le pide otra a Marea, contándole por qué
+    tarjeta.remove();
+    return pedirFormula(panel, peticion, ctx, c, f, fin.formula_en, prueba.fallo);
+  }
+  mostrarFormula(texto, acciones, fin, prueba, c, f, () => pedirFormula(panel, peticion, ctx, c, f, fin.formula_en, "the user wants a different formula"));
+}
+function mostrarFormula(texto, acciones, fin, prueba, c, f, otra) {
+  texto.replaceChildren(
+    h("p.marea__formula", fin.formula),
+    fin.explicacion ? h("p", fin.explicacion) : null,
+    prueba.fallo ? h("p.marea__aviso", `Ojo: en esta hoja da ${prueba.valor?.e || "error"}. Revísala antes de usarla.`)
+      : h("p.marea__resultado", `En ${nombreCelda(c, f)} daría: `, h("strong", prueba.texto || "(vacío)")));
+  acciones.replaceChildren(
+    botonAccion(`Ponerla en ${nombreCelda(c, f)}`, () => {
+      modelo.hacer("Fórmula de Marea", () => modelo.escribir(rejilla.hoja, c, f, fin.formula), rejilla.estadoSel());
+      rejilla.seleccionar(c, f);
+      avisar("Fórmula puesta.", { accion: "Deshacer", alPulsar: deshacer, ms: 3000 });
+    }, { principal: true, ic: "check" }),
+    botonAccion("Copiar", () => navigator.clipboard?.writeText(fin.formula).then(() => avisar("Copiada.", { ms: 1400 })), { ic: "copiar" }),
+    otra ? botonAccion("Otra", otra, { ic: "restaurar" }) : null);
+}
+async function explicarFormula(panel, formula) {
+  await preguntar(panel, "explicar", { formula, valores: valoresDe(formula) }, { etiqueta: "Qué hace la fórmula" });
+}
+async function arreglarFormula(panel, formula, error, ctx, c, f) {
+  const res = await preguntar(panel, "arreglar", { formula, error, valores: valoresDe(formula), tabla: ctx }, { etiqueta: "El arreglo", oculto: true });
+  if (!res) return;
+  mostrarFormula(res.texto, res.acciones, res.fin, probarFormula(res.fin.formula, c, f), c, f, null);
+}
+async function hacerInforme(panel) {
+  await guardado.guardarYa();
+  const res = await preguntar(panel, "informe", { id: archivo.id }, { etiqueta: "Informe" });
+  if (!res) return;
+  res.acciones.replaceChildren(
+    botonAccion("Abrir el informe", () => window.open(`/t/${res.fin.id}`, "_blank", "noopener"), { principal: true, ic: "abrir" }));
+  avisar("El informe está en tus archivos.", { ms: 3000 });
 }
 
 // ---- arranque (al final: así ya existe todo lo de arriba) ----

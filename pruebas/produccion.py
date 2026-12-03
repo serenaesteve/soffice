@@ -50,6 +50,27 @@ try:
     comprobar("importar el .docx", c.importar("vuelta.docx", docx)[0] == 200)
     comprobar("importar el .xlsx", c.importar("vuelta.xlsx", xlsx)[0] == 200)
 
+    # ---------- Marea (con el modelo de verdad: la primera vez puede tardar un minuto) ----------
+    estado, r = c.pedir("GET", "/api/ia")
+    if r.get("activa"):
+        import json as _json
+        import time as _time
+        import urllib.request as _ur
+        tabla = {"desde": 2, "hasta": 6, "columnas": [{"letra": "A", "titulo": "Concepto", "tipo": "texto"}, {"letra": "B", "titulo": "Importe", "tipo": "moneda"}], "celda": "D2"}
+        pet = _ur.Request(U + "/api/ia/formula", data=_json.dumps({"peticion": "el total de los importes", "tabla": tabla}).encode(),
+                          headers={"X-Soffice": "1", "Content-Type": "application/json", "Cookie": "; ".join(f"{k}={v}" for k, v in c.cookies.items())})
+        t0, llegadas, fin = _time.time(), [], None
+        with _ur.urlopen(pet, timeout=300) as resp:
+            for linea in resp:
+                ev = _json.loads(linea)
+                llegadas.append(_time.time() - t0)
+                if ev["tipo"] in ("fin", "error"):
+                    fin = ev
+        comprobar(f"Marea responde ({llegadas[-1]:.0f} s): {fin.get('formula') or fin.get('error')}", fin and fin["tipo"] == "fin" and fin["formula"].startswith("=SUMA("))
+        comprobar("las respuestas de Marea llegan en directo (no todas al final)", len(llegadas) > 3 and llegadas[-1] - llegadas[1] > 0.3)
+    else:
+        comprobar("Marea activa", False)
+
     # ---------- navegador ----------
     from playwright.sync_api import expect, sync_playwright
     errores = []

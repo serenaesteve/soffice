@@ -24,7 +24,9 @@ os.environ.setdefault("SOFFICE_SILENCIO", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import servidor  # noqa: E402
+from api import ia  # noqa: E402
 from api.ooxml import csvs, docx, formulas, xlsx  # noqa: E402
+from pruebas import ollama_falso  # noqa: E402
 from api.ooxml.paquete import ErrorArchivo  # noqa: E402
 
 
@@ -344,6 +346,114 @@ class EjemplosExternos(Base):
         r = c.importar("datos.csv", (self.EJEMPLOS / "datos.csv").read_bytes())[1]
         h = c.pedir("GET", f"/api/archivos/{r['id']}")[1]["contenido"]["hojas"][0]["celdas"]
         self.assertEqual((h["B2"]["v"], h["C4"]["s"]["n"]["t"]), (31, "fecha"))
+
+
+class Marea(Base):
+    """La IA, contra un Ollama de mentira (pruebas/ollama_falso.py) que responde al instante."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.ollama, url = ollama_falso.arrancar()
+        cls.app.marea = ia.Marea(url, ollama_falso.MODELO, usos_dia=12)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ollama.shutdown()
+        super().tearDownClass()
+
+    def pedir(self, c, accion, datos):
+        estado, r = c.pedir("POST", f"/api/ia/{accion}", datos)
+        if estado != 200:
+            return estado, r, []
+        eventos = [r] if isinstance(r, dict) else [json.loads(l) for l in r.decode().splitlines() if l.strip()]
+        return estado, eventos[-1], eventos
+
+    def test_formulas(self):
+        c = self.cuenta("rita@ejemplo.org")
+        self.assertTrue(c.pedir("GET", "/api/ia")[1]["activa"])
+        tabla = {"desde": 2, "hasta": 6, "columnas": [{"letra": "A", "titulo": "Concepto", "tipo": "texto", "ejemplos": ["Ocio"]}, {"letra": "C", "titulo": "Real", "tipo": "moneda"}], "celda": "E2"}
+        estado, fin, eventos = self.pedir(c, "formula", {"peticion": "media de lo real de Ocio", "tabla": tabla})
+        self.assertEqual(fin["tipo"], "fin", fin)
+        self.assertEqual(fin["formula"], '=PROMEDIO.SI(A2:A6;"Ocio";C2:C6)')       # en inglés de Marea → en español
+        self.assertEqual(fin["formula_en"], '=AVERAGEIF(A2:A6,"Ocio",C2:C6)')
+        self.assertIn("pensando", [e["tipo"] for e in eventos])
+        self.assertGreater(sum(1 for e in eventos if e["tipo"] == "texto"), 3)      # llega en trozos
+        fin = self.pedir(c, "arreglar", {"formula": "=B2/C2", "error": "#¡DIV/0!", "valores": [{"ref": "C2", "valor": "0"}]})[1]
+        self.assertEqual(fin["formula"], "=SI.ERROR(B2/C2;0)")
+        fin = self.pedir(c, "explicar", {"formula": "=SUMA(C2:C6)"})[1]
+        self.assertIn("Suma", fin["texto"])
+        fin = self.pedir(c, "explicar", {"formula": "no es fórmula"})[1]
+        self.assertEqual(fin["tipo"], "error")
+        fin = self.pedir(c, "formula", {"peticion": "  ", "tabla": tabla})[1]
+        self.assertEqual(fin["tipo"], "error")
+
+    def test_textos(self):
+        c = self.cuenta("sara@ejemplo.org")
+        for modo, esperado in (("formal", "Texto reescrito"), ("corregir", "corregido"), ("resumir", "En resumen"), ("continuar", "siguió")):
+            fin = self.pedir(c, "reescribir", {"texto": "Hola, esto es una prueba.", "modo": modo})[1]
+            self.assertIn(esperado, fin.get("texto", ""), (modo, fin))
+        self.assertEqual(self.pedir(c, "reescribir", {"texto": "Hola", "modo": "inventado"})[1]["tipo"], "error")
+        self.assertEqual(self.pedir(c, "reescribir", {"texto": "x" * 9000, "modo": "claro"})[1]["tipo"], "error")
+
+    def test_crear_tabla_e_informe(self):
+        c = self.cuenta("tere@ejemplo.org")
+        fin = self.pedir(c, "crear", {"tipo": "hoja", "peticion": "gastos de un viaje"})[1]
+        self.assertEqual((fin["tipo"], fin["archivo"], fin["titulo"]), ("fin", "hoja", "Gastos del viaje"))
+        h = c.pedir("GET", f"/api/archivos/{fin['id']}")[1]["contenido"]["hojas"][0]["celdas"]
+        self.assertEqual(h["A1"]["v"], "Gastos del viaje")
+        self.assertEqual(h["B3"]["s"]["b"], 1)                                    # cabecera
+        self.assertEqual((h["B5"]["v"], h["B5"]["s"]["n"]["t"]), (240.5, "moneda"))
+        self.assertEqual(h["C4"]["s"]["n"]["t"], "fecha")
+        self.assertEqual(h["B8"]["v"], "=SUMA(B4:B6)")                            # el total lo pone soffice
+        fin = self.pedir(c, "crear", {"tipo": "texto", "peticion": "una carta"})[1]
+        html = c.pedir("GET", f"/api/archivos/{fin['id']}")[1]["contenido"]["html"]
+        self.assertIn('<p class="titulo">Carta de prueba</p>', html)
+        self.assertIn("<h2>Saludo</h2>", html)
+        self.assertIn("<ul><li>Un punto</li>", html)
+        fin = self.pedir(c, "tabla", {"texto": "Ana sacó un 8,5, Luis un 6 y Marta un 9."})[1]
+        notas = c.pedir("GET", f"/api/archivos/{fin['id']}")[1]["contenido"]["hojas"][0]["celdas"]
+        self.assertEqual((notas["A4"]["v"], notas["B4"]["v"]), ("Ana", 8.5))
+        tabla = {"v": 1, "hojas": [{"nombre": "Gastos", "celdas": {
+            "A1": {"v": "Concepto"}, "B1": {"v": "Importe"}, "A2": {"v": "Alquiler"}, "B2": {"v": 650, "s": {"n": {"t": "moneda", "d": 2, "s": "€"}}},
+            "A3": {"v": "Luz"}, "B3": {"v": 85.4, "s": {"n": {"t": "moneda", "d": 2, "s": "€"}}}, "A4": {"v": "Ocio"}, "B4": {"v": 120, "s": {"n": {"t": "moneda", "d": 2, "s": "€"}}}}}]}
+        hoja = c.pedir("POST", "/api/archivos", {"tipo": "hoja", "titulo": "Gastos", "contenido": tabla})[1]["id"]
+        fin = self.pedir(c, "informe", {"id": hoja})[1]
+        self.assertEqual((fin["tipo"], fin["archivo"]), ("fin", "texto"), fin)
+        html = c.pedir("GET", f"/api/archivos/{fin['id']}")[1]["contenido"]["html"]
+        for trozo in ('<p class="titulo">Informe: Gastos</p>', "<h2>Resumen</h2>", "<strong>alquiler</strong>", "<h2>Las cifras</h2>", "<h2>Los datos</h2>",
+                      "<td>Importe</td><td>855,40 €</td><td>285,13 €</td><td>85,40 € (Luz)</td><td>650,00 € (Alquiler)</td>", "<th>Concepto</th><th>Importe</th>", "Redactado con Marea"):
+            self.assertIn(trozo, html)
+        texto = c.pedir("POST", "/api/archivos", {"tipo": "texto"})[1]["id"]
+        self.assertEqual(self.pedir(c, "informe", {"id": texto})[1]["tipo"], "error")
+
+    def test_limites_y_permisos(self):
+        c = self.cuenta("ursula@ejemplo.org")
+        self.assertEqual(c.pedir("POST", "/api/ia/formula", {"peticion": "x"}, cabecera=False)[0], 403)
+        self.assertEqual(Cliente(self.url).pedir("POST", "/api/ia/formula", {"peticion": "x"})[0], 401)
+        self.assertEqual(c.pedir("POST", "/api/ia/inventada", {})[0], 404)
+        for _ in range(12):
+            self.pedir(c, "reescribir", {"texto": "Hola", "modo": "corregir"})
+        self.assertEqual(c.pedir("GET", "/api/ia")[1]["quedan"], 0)
+        estado, r = c.pedir("POST", "/api/ia/reescribir", {"texto": "Hola", "modo": "corregir"})
+        self.assertEqual(estado, 429)
+        self.assertIn("Mañana", r["error"])
+        marea, self.app.marea = self.app.marea, None
+        try:
+            self.assertFalse(c.pedir("GET", "/api/ia")[1]["activa"])
+            self.assertEqual(c.pedir("POST", "/api/ia/formula", {"peticion": "x"})[0], 503)
+        finally:
+            self.app.marea = marea
+
+    def test_lectores(self):
+        self.assertEqual(ia.leer_formula("```\nFORMULA: =SUM(A1:A3\nEXPLICACION: Suma.\n```"), ("=SUM(A1:A3)", "Suma."))
+        self.assertEqual(ia.leer_formula("La fórmula es:\n=MAX(B2:B9)")[0], "=MAX(B2:B9)")
+        with self.assertRaises(ia.ErrorIa):
+            ia.construir_hoja("No sé hacer eso.")
+        titulo, contenido = ia.construir_hoja("TITULO: T\nCOLUMNAS: Nombre | Precio\nFILA: =peligro | 1.250,5\nFILA: B | 3")
+        celdas = contenido["hojas"][0]["celdas"]
+        self.assertEqual(celdas["A4"]["v"], "'=peligro")        # un texto que empieza por = no se vuelve fórmula
+        self.assertEqual(celdas["B4"]["v"], 1250.5)
 
 
 class Formulas(unittest.TestCase):

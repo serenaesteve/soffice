@@ -1,0 +1,139 @@
+/* =====================================================================
+   Marea, la IA de soffice. Su señal es una perla irisada (como el nácar)
+   y, mientras piensa, una ola que se mueve. El panel flota en cristal a
+   la derecha, sin tapar la hoja ni la página.
+   ===================================================================== */
+.perla {
+  display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, oklch(100% 0 0 / .95) 0 12%, transparent 34%),
+    conic-gradient(from 210deg, oklch(86% 0.09 350), oklch(88% 0.08 300), oklch(87% 0.09 230), oklch(89% 0.09 170), oklch(90% 0.08 90), oklch(86% 0.09 350));
+  box-shadow: inset 0 -2px 4px oklch(40% 0.08 290 / .35), 0 2px 6px -2px oklch(45% 0.12 290 / .5);
+}
+.perla--grande { width: 30px; height: 30px; }
+.perla--enorme { width: 56px; height: 56px; box-shadow: inset 0 -6px 12px oklch(40% 0.08 290 / .35), 0 12px 24px -10px oklch(45% 0.14 290 / .6); }
+.pensando .perla, .perla.viva { animation: nacar 2.4s linear infinite; }
+@keyframes nacar { to { filter: hue-rotate(360deg); } }
+
+/* el botón de Marea en las cintas */
+.cinta__marea {
+  display: inline-flex; align-items: center; gap: 8px; flex: none; height: 36px; margin-left: var(--e1); padding: 0 14px 0 9px;
+  border: 1px solid oklch(85% 0.05 300 / .8); border-radius: var(--pastilla); font-size: var(--t-s); font-weight: 650; color: var(--tinta);
+  background: linear-gradient(120deg, oklch(97% 0.03 350 / .9), oklch(97% 0.03 260 / .9), oklch(97% 0.03 180 / .9));
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / .8), 0 4px 12px -8px oklch(45% 0.12 290 / .6);
+  transition: transform 120ms var(--suave), box-shadow var(--d-rapida);
+}
+@media (hover: hover) { .cinta__marea:hover { box-shadow: inset 0 1px 0 oklch(100% 0 0 / .8), 0 6px 16px -8px oklch(45% 0.14 290 / .8); } .cinta__marea:hover .perla { animation: nacar 2.4s linear infinite; } }
+.cinta__marea:active { transform: scale(.97); }
+.cinta__marea[aria-expanded="true"] { border-color: oklch(65% 0.12 290); }
+:root[data-tema="oscuro"] .cinta__marea { background: linear-gradient(120deg, oklch(32% 0.05 350 / .9), oklch(32% 0.05 260 / .9), oklch(32% 0.05 180 / .9)); border-color: oklch(100% 0 0 / .14); }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .cinta__marea { background: linear-gradient(120deg, oklch(32% 0.05 350 / .9), oklch(32% 0.05 260 / .9), oklch(32% 0.05 180 / .9)); border-color: oklch(100% 0 0 / .14); } }
+
+/* ---------- el panel ---------- */
+.marea {
+  position: fixed; z-index: 45; top: 132px; right: var(--e4); bottom: 84px; width: min(410px, calc(100vw - 2 * var(--e4)));
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: var(--r-xl); overflow: hidden;
+  animation: marea-entra 340ms var(--gota);
+}
+.marea[data-saliendo] { animation: marea-sale 180ms var(--sale) forwards; }
+@keyframes marea-entra { from { opacity: 0; transform: translateX(24px) scale(.98); } }
+@keyframes marea-sale { to { opacity: 0; transform: translateX(16px); } }
+.marea__cabeza { display: flex; align-items: center; gap: var(--e3); padding: var(--e4) var(--e3) var(--e3) var(--e5); }
+.marea__cabeza > div { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.marea__cabeza strong { font: italic 600 1.15rem var(--f-titulo); letter-spacing: -0.01em; }
+.marea__cabeza span { font-size: var(--t-xs); color: var(--tinta-3); }
+.marea__cerrar { width: 38px; height: 38px; }
+.marea__cuerpo > * { flex: none; }
+.marea__cuerpo { display: flex; flex-direction: column; gap: var(--e3); padding: 0 var(--e4) var(--e4); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.marea__pie { padding: var(--e3) var(--e5) var(--e4); font-size: 11.5px; line-height: 1.45; color: var(--tinta-3); border-top: 1px solid var(--linea); }
+
+.marea__pregunta { display: grid; gap: var(--e2); }
+.marea__pregunta textarea {
+  width: 100%; min-height: 76px; padding: var(--e3) var(--e4); border: 1px solid var(--linea-fuerte); border-radius: var(--r-m);
+  background: var(--hoja); resize: vertical; font-size: var(--t-s); line-height: 1.5;
+}
+.marea__pregunta textarea:focus { outline: none; border-color: oklch(65% 0.12 290); box-shadow: 0 0 0 4px oklch(70% 0.1 290 / .18); }
+.marea__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
+.marea__contexto { font-size: var(--t-xs); color: var(--tinta-3); }
+.marea__contexto code { font: 500 11.5px var(--f-mono, monospace); color: var(--tinta-2); }
+.marea__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.marea__chip {
+  min-height: 32px; padding: 0 12px; border: 1px solid var(--linea); border-radius: var(--pastilla); background: var(--hoja);
+  font-size: var(--t-xs); font-weight: 600; color: var(--tinta-2); transition: background-color var(--d-rapida), border-color var(--d-rapida);
+}
+@media (hover: hover) { .marea__chip:hover { border-color: oklch(70% 0.1 290); background: oklch(97% 0.02 290); color: var(--tinta); } }
+:root[data-tema="oscuro"] .marea__chip:hover { background: var(--a-velo); }
+
+.marea__tarjeta {
+  display: grid; gap: var(--e3); padding: var(--e4); border-radius: var(--r-l); background: var(--hoja); border: 1px solid var(--linea);
+  box-shadow: 0 8px 22px -16px oklch(30% 0.08 var(--h) / .45); animation: dialogo-entra 260ms var(--suave);
+}
+.marea__tarjeta .rotulo { margin-bottom: calc(-1 * var(--e2)); }
+.marea__tarjeta--error { border-color: color-mix(in oklab, var(--peligro) 40%, transparent); }
+.marea__tarjeta--error .marea__texto { color: var(--peligro); }
+.marea__estado { display: flex; align-items: center; gap: var(--e3); font-size: var(--t-s); color: var(--tinta-2); }
+.marea__texto { font-size: var(--t-s); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tinta); }
+.marea__texto:empty { display: none; }
+.marea__formula {
+  padding: var(--e3) var(--e4); border-radius: var(--r-m); background: var(--hoja-honda); font: 500 13.5px/1.5 var(--f-mono, monospace);
+  color: var(--tinta); overflow-wrap: anywhere; user-select: all;
+}
+.marea__resultado { font-size: var(--t-s); color: var(--tinta-2); }
+.marea__resultado strong { color: var(--tinta); font-variant-numeric: tabular-nums; }
+.marea__aviso { font-size: var(--t-xs); color: oklch(55% 0.12 60); }
+.marea__acciones { display: flex; flex-wrap: wrap; gap: var(--e2); }
+.marea__acciones:empty { display: none; }
+.marea__separador { height: 1px; margin: var(--e1) 0; background: var(--linea); }
+.marea__opcion {
+  display: flex; align-items: center; gap: var(--e3); width: 100%; min-height: 46px; padding: var(--e2) var(--e4); border: 1px solid var(--linea);
+  border-radius: var(--r-m); background: var(--hoja); text-align: left; font-size: var(--t-s); font-weight: 600; color: var(--tinta);
+  transition: border-color var(--d-rapida), transform 120ms var(--suave);
+}
+.marea__opcion small { display: block; font-weight: 400; font-size: var(--t-xs); color: var(--tinta-3); }
+.marea__opcion .icono { color: oklch(55% 0.12 290); }
+@media (hover: hover) { .marea__opcion:hover { border-color: oklch(70% 0.1 290); } }
+.marea__opcion:active { transform: scale(.99); }
+
+/* la ola */
+.ola { width: 46px; height: 14px; flex: none; overflow: visible; }
+.ola path { fill: none; stroke: oklch(62% 0.13 290); stroke-width: 2.4; stroke-linecap: round; animation: ola 1.1s linear infinite; }
+@keyframes ola { from { transform: translateX(0); } to { transform: translateX(-30px); } }
+
+/* la pastilla que sale al seleccionar texto en stexto */
+.marea-seleccion {
+  position: fixed; z-index: 34; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--pastilla);
+  animation: menu-entra 180ms var(--suave);
+}
+.marea-seleccion__abrir { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 6px; border: 0; border-radius: var(--pastilla); background: transparent; font-size: var(--t-xs); font-weight: 700; color: var(--tinta); }
+.marea-seleccion button { white-space: nowrap; }
+.marea-seleccion .marea__chip { min-height: 30px; border-color: transparent; background: transparent; }
+@media (hover: hover) { .marea-seleccion__abrir:hover { background: var(--a-velo); } }
+
+/* el inicio: crear con Marea */
+.nuevo--marea .nuevo__papel {
+  background:
+    radial-gradient(120% 90% at 0% 0%, oklch(94% 0.05 350 / .9), transparent 60%),
+    radial-gradient(120% 90% at 100% 100%, oklch(94% 0.05 200 / .9), transparent 60%),
+    oklch(97% 0.03 290);
+  border-color: oklch(85% 0.05 300);
+}
+.nuevo--marea .nuevo__app::before { background: conic-gradient(oklch(80% 0.1 350), oklch(80% 0.1 230), oklch(82% 0.1 170), oklch(80% 0.1 350)); }
+.nuevo--marea .nuevo__app { color: oklch(48% 0.12 290); }
+@media (hover: hover) { .nuevo--marea:hover .perla { animation: nacar 2.4s linear infinite; } }
+.crear-marea { display: grid; gap: var(--e4); }
+.crear-marea__tipos { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--pastilla); background: var(--hoja-honda); justify-self: start; }
+.crear-marea__tipos button { min-height: 36px; padding: 0 var(--e4); border: 0; border-radius: var(--pastilla); background: transparent; font-size: var(--t-s); font-weight: 600; color: var(--tinta-2); }
+.crear-marea__tipos button[aria-pressed="true"] { background: var(--hoja); color: var(--tinta); box-shadow: var(--sombra-baja); }
+.crear-marea textarea { min-height: 96px; }
+.crear-marea__vista {
+  max-height: 220px; overflow: auto; padding: var(--e3) var(--e4); border-radius: var(--r-m); background: var(--hoja-honda);
+  font: 400 12.5px/1.55 var(--f-texto); white-space: pre-wrap; color: var(--tinta-2);
+}
+.crear-marea__vista:empty { display: none; }
+
+@media (max-width: 720px) {
+  .marea { top: auto; bottom: var(--e2); right: var(--e2); left: var(--e2); width: auto; height: min(70dvh, 560px); }
+  .cinta__marea span:not(.perla) { display: none; }
+  .cinta__marea { padding: 0 9px; }
+}
+dialog.dialogo.dialogo--ancho { width: min(600px, calc(100vw - 2 * var(--e4))); }

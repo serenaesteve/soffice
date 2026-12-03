@@ -34,7 +34,11 @@ def puerto_libre():
 PUERTO = puerto_libre()
 U = f"http://127.0.0.1:{PUERTO}"
 datos = tempfile.mkdtemp(prefix="soffice-navegador-")
-proc = subprocess.Popen([sys.executable, str(RAIZ / "servidor.py"), "--puerto", str(PUERTO), "--datos", datos, "--sin-copias"],
+sys.path.insert(0, str(RAIZ))
+from pruebas import ollama_falso  # noqa: E402
+
+ollama, URL_IA = ollama_falso.arrancar()          # Marea contra un Ollama de mentira: respuestas fijas al instante
+proc = subprocess.Popen([sys.executable, str(RAIZ / "servidor.py"), "--puerto", str(PUERTO), "--datos", datos, "--sin-copias", "--ia-url", URL_IA],
                         env={**os.environ, "SOFFICE_ITERACIONES": "1000", "SOFFICE_SILENCIO": "1"}, stdout=subprocess.DEVNULL)
 for _ in range(50):
     try:
@@ -87,8 +91,8 @@ try:
         pg.fill('input[name="contrasena"]', "contrasena-larga")
         pg.click("button[type=submit]")
         expect(pg.locator(".saludo")).to_contain_text("Prueba")
-        expect(pg.locator(".nuevo")).to_have_count(8)
-        ok("crear cuenta y ver el inicio con 8 plantillas")
+        expect(pg.locator(".nuevo")).to_have_count(9)
+        ok("crear cuenta y ver el inicio con 8 plantillas y «Créalo con Marea»")
 
         # ---------- shoja ----------
         pg.locator(".nuevo", has_text="Hoja en blanco").click()
@@ -211,6 +215,43 @@ try:
             assert 'w:val="Heading1"' in z.read("word/document.xml").decode()
         ok("descargar en .docx")
 
+        # ---------- Marea, la IA ----------
+        pg.goto(U + "/")
+        expect(pg.locator(".nuevo--marea")).to_be_visible()
+        pg.locator(".nuevo--marea").click()
+        pg.locator(".crear-marea__tipos button", has_text="Hoja de cálculo").click()
+        pg.locator(".crear-marea textarea").fill("los gastos de un viaje")
+        pg.locator("dialog .boton--primario").click()
+        pg.wait_for_url("**/h/*")
+        expect(pg.locator(".c", has_text="Gastos del viaje")).to_have_count(1)
+        expect(pg.locator(".c", has_text="456,50 €")).to_have_count(1)
+        ok("Marea: crear una hoja a partir de una frase (con su total)")
+        celda(pg, "E4")
+        pg.keyboard.type("?la media de ocio")
+        pg.keyboard.press("Enter")
+        expect(pg.locator(".marea__formula")).to_have_text('=PROMEDIO.SI(A2:A6;"Ocio";C2:C6)')
+        expect(pg.locator(".marea__resultado, .marea__aviso").first).to_be_visible()
+        captura(pg, "13-marea-shoja")
+        pg.locator(".marea__acciones .boton--primario").click()
+        expect(pg.locator(".formula__texto")).to_have_value('=PROMEDIO.SI(A2:A6;"Ocio";C2:C6)')
+        ok("Marea: «?pregunta» en una celda → fórmula en español comprobada y puesta")
+        pg.goto(U + "/")
+        pg.locator(".tarjeta", has_text="Mi documento").click()
+        parrafo = pg.locator(".contenido p", has_text="Un párrafo con")
+        parrafo.click(click_count=3)
+        expect(pg.locator(".marea-seleccion")).to_be_visible()
+        pg.locator(".marea-seleccion .marea__chip", has_text="Más claro").click()
+        expect(pg.locator(".marea__acciones .boton--primario", has_text="Sustituir")).to_be_visible()
+        captura(pg, "14-marea-stexto")
+        pg.locator(".marea__acciones .boton--primario", has_text="Sustituir").click()
+        expect(pg.locator(".contenido p", has_text="Texto reescrito por la prueba.")).to_have_count(1)
+        expect(pg.locator(".contenido p", has_text="Con un segundo párrafo.")).to_have_count(1)
+        pg.locator(".marea__cerrar").click()
+        pg.locator(".contenido").click()
+        pg.keyboard.press("Control+z")
+        expect(pg.locator(".contenido p", has_text="Un párrafo con")).to_have_count(1)
+        ok("Marea: reescribir una selección en stexto, sustituir y deshacer")
+
         # ---------- importar ----------
         pg.goto(U + "/")
         buf = io.BytesIO()
@@ -226,24 +267,24 @@ try:
 
         # ---------- papelera ----------
         pg.goto(U + "/")
-        expect(pg.locator(".tarjeta")).to_have_count(3)
+        expect(pg.locator(".tarjeta")).to_have_count(4)
         pg.locator(".tarjeta__caja").first.hover()
         pg.locator(".tarjeta__menu").first.click()
         pg.locator(".menu__item", has_text="Mover a la papelera").click()
-        expect(pg.locator(".tarjeta")).to_have_count(2)
+        expect(pg.locator(".tarjeta")).to_have_count(3)
         pg.locator(".filtro", has_text="Papelera").click()
         expect(pg.locator(".tarjeta")).to_have_count(1)
         pg.locator(".tarjeta__menu").first.click()
         pg.locator(".menu__item", has_text="Restaurar").click()
         pg.locator(".filtro", has_text="Todo").click()
-        expect(pg.locator(".tarjeta")).to_have_count(3)
+        expect(pg.locator(".tarjeta")).to_have_count(4)
         ok("papelera: mover y restaurar")
         captura(pg, "05-inicio")
 
         # ---------- oscuro y móvil ----------
         pg.evaluate("localStorage.setItem('soffice-tema', 'oscuro')")
         pg.reload()
-        expect(pg.locator(".tarjeta")).to_have_count(3)
+        expect(pg.locator(".tarjeta")).to_have_count(4)
         captura(pg, "06-inicio-oscuro")
         pg.locator(".tarjeta", has_text="Hoja sin título").click()
         expect(pg.locator(".c", has_text="13,8")).to_have_count(1)
@@ -254,7 +295,7 @@ try:
         movil.set_viewport_size({"width": 390, "height": 844})
         movil.on("pageerror", lambda e: errores.append(f"pageerror (móvil): {e}"))
         movil.goto(U + "/")
-        expect(movil.locator(".tarjeta")).to_have_count(3)
+        expect(movil.locator(".tarjeta")).to_have_count(4)
         captura(movil, "08-inicio-movil")
         movil.locator(".tarjeta", has_text="Mi documento").click()
         expect(movil.locator(".contenido h1")).to_be_visible()
