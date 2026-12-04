@@ -500,5 +500,111 @@ class Estaticos(Base):
             self.assertEqual(self.pedir(ruta)[0], 404, ruta)
 
 
+class CuentaComun(unittest.TestCase):
+    """Una sola cuenta para soffice, sforms y scloud: soffice reparte códigos de un solo uso."""
+
+    CLAVES = {"sforms": "clave-de-sforms-de-prueba", "scloud": "clave-de-scloud-de-prueba"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix="soffice-suite-")
+        suite = servidor.Suite(config={"publica": "https://soffice.ejemplo.org", "apps": {
+            app: {"secreto": clave, "publica": f"https://{app}.ejemplo.org", "interna": "http://127.0.0.1:9"}
+            for app, clave in cls.CLAVES.items()}})
+        cls.srv, cls.app, cls.bd = servidor.crear_servidor(cls.dir, puerto=0, suite=suite)
+        cls.app.limite_registro = servidor.Limitador(1000, 3600)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.bd.cerrar()
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def ir(self, ruta, cookies=None):
+        """GET sin seguir la redirección: devuelve (estado, Location)."""
+        import http.client
+        con = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        con.request("GET", ruta, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in (cookies or {}).items())})
+        r = con.getresponse()
+        r.read()
+        con.close()
+        return r.status, r.getheader("Location") or ""
+
+    def interna(self, ruta, datos, app="sforms", clave=None):
+        c = Cliente(self.url)
+        return c.pedir("POST", ruta, datos, cabecera=False,
+                       extra={"X-Suite-App": app, "X-Suite-Secreto": clave if clave is not None else self.CLAVES[app]})
+
+    def codigo(self, cookies, app="sforms"):
+        estado, destino = self.ir(f"/sso/autorizar?app={app}&estado=abc", cookies)
+        self.assertIn(estado, (302, 303))
+        partes = urllib.parse.urlsplit(destino)
+        self.assertEqual(f"{partes.scheme}://{partes.netloc}{partes.path}", f"https://{app}.ejemplo.org/sso/vuelta")
+        q = urllib.parse.parse_qs(partes.query)
+        self.assertEqual(q["estado"], ["abc"])
+        return q["codigo"][0]
+
+    def test_sin_sesion(self):
+        _, destino = self.ir("/sso/autorizar?app=sforms&estado=xyz&silencioso=1")
+        self.assertTrue(destino.startswith("https://sforms.ejemplo.org/sso/vuelta?"))
+        self.assertIn("error=sin_sesion", destino)
+        _, destino = self.ir("/sso/autorizar?app=scloud&estado=xyz")
+        self.assertTrue(destino.startswith("/#/entrar?"))
+        self.assertIn(urllib.parse.quote("/sso/autorizar?app=scloud&estado=xyz", safe=""), destino)
+        _, destino = self.ir("/sso/autorizar?app=scloud&estado=xyz&registro=1")
+        self.assertTrue(destino.startswith("/#/registro?"))
+        # una web que no está conectada no recibe nada
+        self.assertEqual(self.ir("/sso/autorizar?app=otra&estado=xyz")[1], "/")
+
+    def test_codigo_de_un_solo_uso(self):
+        c = Cliente(self.url)
+        self.assertEqual(c.pedir("POST", "/api/registro", {"correo": "luz@ejemplo.org", "nombre": "Luz", "contrasena": "contrasena-larga"})[0], 200)
+        codigo = self.codigo(c.cookies)
+        # sin clave, o con la de otra web, no se canjea (y el código sigue valiendo para la suya)
+        self.assertEqual(self.interna("/api/sso/canjear", {"codigo": codigo}, clave="mala")[0], 403)
+        self.assertEqual(self.interna("/api/sso/canjear", {"codigo": codigo}, app="scloud")[0], 400)
+        codigo = self.codigo(c.cookies)
+        estado, quien = self.interna("/api/sso/canjear", {"codigo": codigo})
+        self.assertEqual(estado, 200, quien)
+        self.assertEqual((quien["correo"], quien["nombre"]), ("luz@ejemplo.org", "Luz"))
+        self.assertEqual(len(quien["sso"]), 32)
+        self.assertNotIn("contrasena", json.dumps(quien))
+        self.assertEqual(self.interna("/api/sso/canjear", {"codigo": codigo})[0], 400)
+        # el mismo sso siempre, también para la otra web
+        self.assertEqual(self.interna("/api/sso/canjear", {"codigo": self.codigo(c.cookies, "scloud")}, app="scloud")[1]["sso"], quien["sso"])
+
+    def test_llamadas_internas_con_clave(self):
+        c = Cliente(self.url)
+        c.pedir("POST", "/api/registro", {"correo": "sol@ejemplo.org", "nombre": "Sol", "contrasena": "contrasena-larga"})
+        sso = self.interna("/api/sso/canjear", {"codigo": self.codigo(c.cookies, "scloud")}, app="scloud")[1]["sso"]
+        csv = "Producto;Precio\nPan;1,2\n".encode()
+        ruta = "/api/sso/importar?" + urllib.parse.urlencode({"sso": sso, "nombre": "precios.csv", "origen": 7, "ruta": "/docs/precios.csv"})
+        estado, _ = Cliente(self.url).pedir("POST", ruta, cabecera=False, crudo=csv)
+        self.assertEqual(estado, 403)
+        estado, r = Cliente(self.url).pedir("POST", ruta, cabecera=False, crudo=csv,
+                                            extra={"X-Suite-App": "scloud", "X-Suite-Secreto": self.CLAVES["scloud"]})
+        self.assertEqual(estado, 200, r)
+        self.assertTrue(r["url"].startswith("https://soffice.ejemplo.org/h/"))
+        _, lista = c.pedir("GET", "/api/archivos")
+        self.assertEqual(lista[0]["origen"]["app"], "scloud")
+        # un sso que no existe
+        ruta = "/api/sso/importar?" + urllib.parse.urlencode({"sso": "x" * 32, "nombre": "a.csv"})
+        self.assertEqual(Cliente(self.url).pedir("POST", ruta, cabecera=False, crudo=csv,
+                                                 extra={"X-Suite-App": "scloud", "X-Suite-Secreto": self.CLAVES["scloud"]})[0], 404)
+
+    def test_salir_solo_a_nuestras_webs(self):
+        self.assertEqual(self.ir("/sso/salir?volver=https://sforms.ejemplo.org/")[1], "https://sforms.ejemplo.org/")
+        self.assertEqual(self.ir("/sso/salir?volver=https://sforms.ejemplo.org.malo.com/")[1], "/")
+        self.assertEqual(self.ir("/sso/salir?volver=https://malo.com/")[1], "/")
+
+    def test_menu_comun(self):
+        _, r = Cliente(self.url).pedir("GET", "/api/suite")
+        self.assertEqual(r, {"activa": True, "enlaces": {"soffice": "https://soffice.ejemplo.org",
+                                                         "sforms": "https://sforms.ejemplo.org", "scloud": "https://scloud.ejemplo.org"}})
+
+
 if __name__ == "__main__":
     unittest.main()

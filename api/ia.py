@@ -586,3 +586,98 @@ def informe(marea, titulo_archivo, contenido, al_evento=None):
                   "Las tablas las calcula la hoja; revisa el texto antes de compartirlo.</span></p>")
     html = "".join(partes)
     return f"Informe: {titulo_archivo}"[:200], {"v": 1, "html": html, "pagina": {"tam": "A4", "orient": "v", "margen": "normal"}}
+
+
+# =====================================================================
+#  para las otras webs: formularios (sforms) y resúmenes de archivos (scloud)
+# =====================================================================
+SISTEMA_FORMULARIO = """Diseñas formularios y encuestas en español de España, claros y amables.
+Responde SOLO con este formato de líneas, sin Markdown ni comentarios:
+TITULO: el título del formulario
+DESCRIPCION: una o dos frases para quien lo va a rellenar
+PREGUNTA: el texto de la pregunta | tipo | opciones separadas por ; | obligatoria o opcional
+
+Tipos: corta (respuesta corta), parrafo (texto largo), unica (una opción), varias (varias opciones),
+desplegable, escala (del 1 al 5), valoracion (estrellas), fecha, hora. Las opciones solo en unica, varias y desplegable.
+Entre 4 y 12 preguntas, en un orden lógico.
+
+Ejemplo:
+TITULO: Inscripción al taller de cerámica
+DESCRIPCION: Apúntate al taller del sábado. Las plazas son limitadas.
+PREGUNTA: Nombre y apellidos | corta | | obligatoria
+PREGUNTA: Correo electrónico | corta | | obligatoria
+PREGUNTA: ¿Has hecho cerámica antes? | unica | Nunca; Alguna vez; Sí, a menudo | obligatoria
+PREGUNTA: ¿Qué turno prefieres? | desplegable | Mañana; Tarde | obligatoria
+PREGUNTA: ¿Algo que debamos saber? | parrafo | | opcional"""
+
+TIPOS_FORMULARIO = {"corta", "parrafo", "unica", "varias", "desplegable", "escala", "valoracion", "fecha", "hora"}
+
+
+def leer_formulario(texto):
+    titulo, descripcion, preguntas = "", "", []
+    for linea in texto.splitlines():
+        linea = linea.strip().strip("`*").strip()
+        m = re.match(r"(TITULO|TÍTULO|DESCRIPCION|DESCRIPCIÓN|PREGUNTA)\s*:\s*(.*)$", linea, re.I)
+        if not m:
+            continue
+        clave, valor = m.group(1).upper(), m.group(2).strip()
+        if clave.startswith("T"):
+            titulo = valor[:200]
+        elif clave.startswith("D"):
+            descripcion = valor[:1000]
+        else:
+            partes = [p.strip() for p in valor.split("|")] + ["", "", ""]
+            import unicodedata
+            tipo = re.sub(r"[^a-z]", "", unicodedata.normalize("NFD", partes[1].lower()).encode("ascii", "ignore").decode())
+            tipo = tipo if tipo in TIPOS_FORMULARIO else "corta"
+            opciones = [o.strip() for o in re.split(r";", partes[2]) if o.strip()][:20] if tipo in ("unica", "varias", "desplegable") else []
+            if tipo in ("unica", "varias", "desplegable") and len(opciones) < 2:
+                tipo, opciones = "corta", []
+            if partes[0]:
+                preguntas.append({"titulo": partes[0][:500], "tipo": tipo, "opciones": opciones,
+                                  "obligatoria": partes[3].lower().startswith("oblig")})
+    return titulo, descripcion, preguntas[:30]
+
+
+def formulario(marea, peticion, al_evento=None):
+    peticion = str(peticion or "").strip()[:MAX_PETICION]
+    if not peticion:
+        raise ErrorIa("Cuéntale a Marea qué formulario necesitas.", 400)
+    texto = marea.conversar(SISTEMA_FORMULARIO, peticion, max_tokens=700, temperatura=0.4, al_evento=al_evento)
+    titulo, descripcion, preguntas = leer_formulario(texto)
+    if not preguntas:
+        raise ErrorIa("Marea no ha devuelto preguntas que se puedan usar. Prueba a pedirlo de otra manera.", 422)
+    return {"titulo": titulo or peticion[:120], "descripcion": descripcion, "preguntas": preguntas}
+
+
+def texto_de_archivo(nombre, datos, maximo=MAX_TEXTO):
+    """El texto de un archivo de scloud para resumirlo: Word, Excel, CSV, texto o Markdown."""
+    from .ooxml import csvs, docx as docx_, xlsx as xlsx_
+    from .ooxml.paquete import ErrorArchivo
+    ext = nombre.rpartition(".")[2].lower()
+    try:
+        if ext == "docx":
+            return docx_.a_texto(docx_.importar(datos))[:maximo], "documento"
+        if ext in ("xlsx", "csv", "tsv"):
+            contenido = xlsx_.importar(datos) if ext == "xlsx" else csvs.importar(datos)
+            _, cabeceras, filas, cuentas = datos_de_hoja(contenido)
+            texto = "\t".join(cabeceras) + "\n" + "\n".join("\t".join(f) for f in filas[:80])
+            return texto[:maximo], "hoja"
+        if ext in ("txt", "md", "markdown", "csv", "json", "html", "htm", "xml"):
+            return datos.decode("utf-8", errors="replace")[:maximo], "texto"
+    except ErrorArchivo as err:
+        raise ErrorIa(str(err), 422) from None
+    raise ErrorIa("Marea sabe resumir documentos de Word, hojas de Excel o CSV y archivos de texto.", 415)
+
+
+def resumir_archivo(marea, nombre, datos, al_evento=None):
+    texto, clase = texto_de_archivo(nombre, datos)
+    if not texto.strip():
+        raise ErrorIa("El archivo no tiene texto que resumir.", 422)
+    if clase == "hoja":
+        sistema = ("Explica en español de España, en tres a cinco frases sencillas, qué datos contiene esta tabla y "
+                   "qué es lo más llamativo. Usa solo las cifras que aparecen. Sin Markdown.")
+    else:
+        sistema = ("Resume en español de España este documento en un párrafo corto y, debajo, de tres a cinco puntos "
+                   "con lo más importante (cada uno empezando por - ). Sin títulos ni comentarios tuyos.")
+    return {"texto": marea.conversar(sistema, f"Archivo: {nombre}\n\n{texto}", max_tokens=450, temperatura=0.3, al_evento=al_evento)}

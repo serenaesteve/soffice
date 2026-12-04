@@ -190,3 +190,21 @@ a.tarjeta:focus-visible { outline: 2px solid var(--a); outline-offset: 3px; }
   .acceso__lema { font-size: 2.1rem; }
 }
 .campo > span.ayuda-campo { font-weight: 400; color: var(--tinta-3); }
+
+/* ---------- las otras webs de la cuenta (sforms y scloud) ---------- */
+.acciones-inicio { display: flex; flex-wrap: wrap; gap: var(--e2); }
+.otras-apps { display: grid; gap: var(--e3); }
+.otras-apps__columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--e4); }
+.otra-app { --punto: oklch(62% 0.14 340); padding: var(--e4) var(--e5); border-radius: var(--r-l); background: var(--cristal); border: 1px solid var(--cristal-borde); box-shadow: var(--sombra-baja); }
+.otra-app[data-app="scloud"] { --punto: oklch(64% 0.11 270); }
+.otra-app__cabeza { display: flex; align-items: center; gap: var(--e2); margin-bottom: var(--e2); }
+.otra-app__cabeza h3 { flex: 1; font-size: var(--t-m); }
+.otra-app__punto { width: 10px; height: 10px; border-radius: 50%; background: var(--punto); }
+.otra-app__ir { font-size: var(--t-xs); font-weight: 600; color: var(--a-tinta); }
+.otra-app__lista { display: grid; margin: 0; padding: 0; list-style: none; }
+.otra-app__lista a { display: grid; padding: var(--e2) var(--e3); margin: 0 calc(-1 * var(--e3)); border-radius: var(--r-m); text-decoration: none; color: var(--tinta); }
+@media (hover: hover) { .otra-app__lista a:hover { background: var(--a-velo); } }
+.otra-app__titulo { font-size: var(--t-s); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otra-app__meta { font-size: var(--t-xs); color: var(--tinta-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otra-app__vacio { font-size: var(--t-s); color: var(--tinta-3); }
+.hueco-suite { display: contents; }

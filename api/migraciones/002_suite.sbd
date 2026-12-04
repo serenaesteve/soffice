@@ -1,0 +1,14 @@
+-- =====================================================================
+--  Migración 002 · una sola cuenta para soffice, sforms y scloud
+-- =====================================================================
+--  sso_id: el identificador de la cuenta para las otras webs. Es al azar
+--  (no el id), así que nunca se repite aunque se borre una cuenta y se cree
+--  otra: ninguna web puede acabar abriendo la cuenta de otra persona.
+--  Se rellena al arrancar para las cuentas que ya había.
+--  origen: de dónde viene un archivo abierto desde scloud, para poder
+--  guardarlo de vuelta en el mismo sitio (JSON).
+-- =====================================================================
+
+añadir a usuarios sso_id texto(32)
+indexar usuarios (sso_id)
+añadir a archivos origen texto

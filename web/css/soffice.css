@@ -316,3 +316,13 @@ dialog.dialogo::backdrop { background: oklch(25% 0.05 var(--h) / .3); -webkit-ba
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- scloud: elegir un archivo ---------- */
+.scloud-lista { display: grid; gap: 4px; max-height: 50vh; overflow: auto; }
+.scloud-archivo { display: flex; align-items: center; gap: var(--e3); width: 100%; padding: var(--e2) var(--e3); border: 0; border-radius: var(--r-m); background: transparent; text-align: left; color: var(--tinta); }
+.scloud-archivo span { display: grid; min-width: 0; }
+.scloud-archivo strong { font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scloud-archivo small { font-size: var(--t-xs); color: var(--tinta-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scloud-archivo .icono { color: var(--a-tinta); }
+@media (hover: hover) { .scloud-archivo:hover { background: var(--a-velo); } }
+.scloud-archivo:disabled { opacity: .6; }

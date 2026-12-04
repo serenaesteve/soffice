@@ -79,6 +79,20 @@ Un modelo pequeño se equivoca más que uno grande, así que Marea está hecha p
 - **Guardado:** se guarda solo. Si el mismo archivo se edita en dos ventanas, la segunda se entera en vez de pisar a la primera.
 - **Aspecto y cuentas:** modo claro y oscuro (la hoja sigue siendo papel blanco), escritorio y móvil, cuentas con correo y espacio por cuenta.
 
+## Una cuenta para soffice, sforms y scloud
+
+soffice es también la cuenta de [sforms](https://sforms.serenaesteve.com) (formularios) y [scloud](https://scloud.serenaesteve.com) (nube). Cada web sigue en su dirección y con su código, pero se entra una vez y vale para las tres:
+
+- **Entrar una vez:** si ya has entrado en soffice, sforms y scloud te reconocen solas al abrirlas. Salir en cualquiera sale de las tres.
+- **Cuentas de antes:** quien ya tenía cuenta en sforms o scloud la une a la de soffice escribiendo su contraseña antigua una vez (soffice no comprueba los correos, así que el correo solo no basta). En scloud también se puede empezar una nube nueva.
+- **Menú común:** el botón de los puntos lleva a las tres webs y crea una hoja o un documento nuevos desde cualquiera.
+- **Inicio único:** el inicio de soffice enseña también los últimos formularios y los últimos archivos de la nube.
+- **soffice y scloud:** abrir desde scloud, guardar en scloud (encima del original o como copia) y, desde scloud, «Abrir en shoja / stexto».
+- **Marea en las tres:** «Créalo con Marea» en sforms diseña un formulario a partir de una frase, y «Resumir con Marea» en scloud explica un documento o una hoja.
+- **Borrar la cuenta:** se borra también lo que se creó con ella en sforms y scloud; las cuentas de antes, con su propia contraseña, solo se separan.
+
+Cómo funciona: la web manda a la persona a soffice (`/sso/autorizar`), soffice la devuelve con un código de un solo uso que caduca en dos minutos, y la web lo canjea por dentro del servidor con su clave (`/api/sso/canjear`). La contraseña nunca pasa por las otras webs, y a ellas solo les llegan el nombre, el correo y un identificador al azar. Todo lo de `/api/sso/` va por dentro, con la clave de cada web, y Apache no lo deja pasar desde fuera. Sin los archivos de configuración (`datos/apps.json` aquí y `datos/suite.json` en las otras), cada web funciona sola, como antes.
+
 ## En local
 
 ```bash
@@ -92,9 +106,10 @@ Sin dependencias: Python 3.10+ y SBD, copiado en `sbd/`. Los datos van a `./dato
 ## Pruebas
 
 ```bash
-python3 -m unittest discover -s pruebas -t .     # servidor, Excel, Word y Marea (27)
+python3 -m unittest discover -s pruebas -t .     # servidor, Excel, Word, Marea y la cuenta común (32)
 node pruebas/motor.test.mjs                      # motor de cálculo y modelo de shoja (22 grupos)
 python pruebas/navegador.py                      # de punta a punta en Chromium, con Playwright (20)
+python pruebas/suite.py                          # soffice, sforms y scloud juntas con una cuenta (10); busca las otras en ../sforms y ../scloud
 python pruebas/produccion.py                     # la web publicada (también Marea), con una cuenta temporal que borra al acabar
 python3 pruebas/comparar_modelos.py qwen2.5:7b   # compara modelos de Ollama para Marea con las mismas fórmulas
 ```
@@ -107,6 +122,7 @@ python3 pruebas/comparar_modelos.py qwen2.5:7b   # compara modelos de Ollama par
 ```bash
 sudo bash despliegue/integrar-sbd.sh   # solo la primera vez: copia de SBD, base «soffice», usuario soffice_app y clave
 sudo bash despliegue/desplegar.sh      # cada vez que cambie el código; no toca los datos
+sudo bash despliegue/unir-suite.sh     # solo la primera vez: las claves de la cuenta común (después, publicar también sforms y scloud)
 ```
 
 El servicio `soffice.service` escucha en 127.0.0.1:8107 detrás de Apache, que pone el HTTPS con Let's Encrypt.
@@ -126,6 +142,7 @@ El servicio `soffice.service` escucha en 127.0.0.1:8107 detrás de Apache, que p
   - `modelo.js`: los cambios con su historial.
   - `rejilla.js`: la rejilla. Solo pinta lo que se ve, así que aguanta hojas grandes.
 - **`api/ia.py`:** Marea: la cola, el límite por cuenta, las instrucciones de cada tarea y lo que convierte sus respuestas en fórmulas, hojas y documentos. `web/js/marea.js` lee las respuestas en directo y pinta el panel. Las pruebas usan un Ollama de mentira (`pruebas/ollama_falso.py`) que responde al instante.
+- **`api/suite.py`:** la cuenta común del lado de soffice: códigos de un solo uso, quién llama por dentro y las llamadas a sforms y scloud. **`api/suite_cliente.py`** es el lado de sforms y scloud (lo copian tal cual), y **`web/suite/`**, el menú común, igual en las tres.
 - **`web/js/texto/`:** stexto, con su paginación y un historial propio de deshacer. `limpiar.js` deja el HTML solo con lo que el editor sabe pintar y guardar.
 - **Seguridad:**
   - contraseñas con PBKDF2 y sesión en cookie HttpOnly;

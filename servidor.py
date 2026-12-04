@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parent
@@ -32,6 +32,7 @@ WEB = RAIZ / "web"
 sys.path.insert(0, str(RAIZ))
 
 from api import archivos as ar, ia, seguridad  # noqa: E402
+from api.suite import ErrorSuite, Suite  # noqa: E402
 from api.bd import abrir as abrir_bd  # noqa: E402
 from api.ooxml import csvs, docx, xlsx  # noqa: E402
 from api.ooxml.paquete import ErrorArchivo  # noqa: E402
@@ -45,7 +46,7 @@ MAX_ARCHIVOS = 2000                    # por cuenta
 CUPO = 200 * 1024 * 1024               # espacio por cuenta
 DIAS_PAPELERA = 30
 ITERACIONES = int(os.environ.get("SOFFICE_ITERACIONES", "0")) or None
-ESTATICOS = ("index.html", "hoja.html", "texto.html", "css", "js", "fuentes", "favicon.svg", "privacidad.html", "404.html")
+ESTATICOS = ("index.html", "hoja.html", "texto.html", "css", "js", "fuentes", "suite", "favicon.svg", "privacidad.html", "404.html")
 CORREO = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+$")
 TIPO_MIME = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -98,14 +99,22 @@ class ErrorApi(Exception):
         self.estado, self.mensaje, self.campo, self.extra = estado, mensaje, campo, extra or {}
 
 
+def entero_o(valor):
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        raise ErrorApi(400, "Falta el archivo.") from None
+
+
 def nombre_de_archivo(titulo, extension):
     limpio = re.sub(r"[\x00-\x1f/\\:*?\"<>|]+", "", titulo).strip().strip(".")[:80] or "archivo"
     return limpio, f"{limpio}.{extension}"
 
 
 class Aplicacion:
-    def __init__(self, bd, publico=False, marea=None):
+    def __init__(self, bd, publico=False, marea=None, suite=None):
         self.bd = bd
+        self.suite = suite or Suite()             # sforms y scloud con la misma cuenta
         self.publico = publico
         self.marea = marea                       # la IA (None: desactivada)
         self.registro = True
@@ -123,7 +132,7 @@ class Aplicacion:
             return con.una(
                 """buscar sesiones como s unir usuarios como u en u.id = s.usuario_id
                    donde s.token_hash = ? y s.expira_en > ?
-                   mostrar u.id como id, u.correo como correo, u.nombre como nombre""",
+                   mostrar u.id como id, u.correo como correo, u.nombre como nombre, u.sso_id como sso_id""",
                 [seguridad.huella_token(token), ahora()])
 
     def _abrir_sesion(self, con, uid):
@@ -153,8 +162,8 @@ class Aplicacion:
             with con.transaccion():
                 if con.una("buscar usuarios donde correo = ? mostrar id", [correo]):
                     raise ErrorApi(409, "Ya hay una cuenta con ese correo. Entra con tu contraseña.", "correo")
-                uid = con.ejecutar("insertar en usuarios { correo: ?, nombre: ?, hash_contrasena: ?, creado_en: ? } devolver id",
-                                   [correo, nombre, resumen, ahora()]).scalar()
+                uid = con.ejecutar("insertar en usuarios { correo: ?, nombre: ?, hash_contrasena: ?, creado_en: ?, sso_id: ? } devolver id",
+                                   [correo, nombre, resumen, ahora(), seguridad.nuevo_token()[:32]]).scalar()
                 return self._abrir_sesion(con, uid)
 
     def entrar(self, datos):
@@ -169,9 +178,13 @@ class Aplicacion:
                 return self._abrir_sesion(con, fila["id"])
 
     def salir(self, token):
+        """Sale de soffice y de las otras webs de la cuenta (que cierran sus sesiones de esta persona)."""
         if token:
+            yo = self.usuario_de(token)
             with self.bd.conexion() as con:
                 con.ejecutar("borrar de sesiones donde token_hash = ?", [seguridad.huella_token(token)])
+            if yo and yo.get("sso_id"):
+                self.suite.avisar("/api/sso/salir", {"sso": yo["sso_id"]})
 
     def cuenta(self, yo):
         with self.bd.conexion() as con:
@@ -201,14 +214,21 @@ class Aplicacion:
             if not seguridad.comprobar_contrasena(str(datos.get("contrasena") or ""), resumen):
                 raise ErrorApi(401, "La contraseña no es correcta: no se ha borrado nada.", "contrasena")
             con.ejecutar("borrar de usuarios donde id = ?", [yo["id"]])     # en cascada: archivos y sesiones
+        if yo.get("sso_id"):
+            self.suite.avisar("/api/sso/baja", {"sso": yo["sso_id"]})    # las otras webs deshacen la unión
         return {"borrada": True}
 
     # ================= archivos =================
 
-    COLUMNAS_LISTA = "id, tipo, titulo, vista, bytes, version, destacado, creado_en, cambiado_en, papelera_en"
+    COLUMNAS_LISTA = "id, tipo, titulo, vista, bytes, version, destacado, creado_en, cambiado_en, papelera_en, origen"
 
     @staticmethod
     def _fila(f):
+        if f.get("origen"):
+            try:
+                f["origen"] = json.loads(f["origen"])
+            except ValueError:
+                f["origen"] = None
         if f.get("vista"):
             try:
                 f["vista"] = json.loads(f["vista"])
@@ -265,8 +285,9 @@ class Aplicacion:
         with self.bd.conexion("archivos") as con:
             self._comprobar_espacio(con, yo, tamano)
             momento = ahora()
-            aid = con.ejecutar("""insertar en archivos { usuario_id: ?, tipo: ?, titulo: ?, contenido: ?, vista: ?, bytes: ?, creado_en: ?, cambiado_en: ? }
-                                  devolver id""", [yo["id"], tipo, self._titulo(datos, tipo), texto, vista, tamano, momento, momento]).scalar()
+            origen = json.dumps(datos["origen"], ensure_ascii=False) if isinstance(datos.get("origen"), dict) else None
+            aid = con.ejecutar("""insertar en archivos { usuario_id: ?, tipo: ?, titulo: ?, contenido: ?, vista: ?, bytes: ?, creado_en: ?, cambiado_en: ?, origen: ? }
+                                  devolver id""", [yo["id"], tipo, self._titulo(datos, tipo), texto, vista, tamano, momento, momento, origen]).scalar()
         return {"id": aid, "tipo": tipo, "version": 1}
 
     def guardar(self, yo, aid, datos):
@@ -340,7 +361,7 @@ class Aplicacion:
 
     # ================= importar y exportar =================
 
-    def importar(self, yo, nombre, datos):
+    def importar(self, yo, nombre, datos, origen=None):
         nombre = unicodedata.normalize("NFC", nombre or "archivo").strip()
         base, _, extension = nombre.rpartition(".")
         extension = extension.lower()
@@ -364,7 +385,7 @@ class Aplicacion:
                 raise ErrorApi(415, "Ese tipo de archivo no se puede abrir. Sube un .xlsx, .csv, .docx, .txt o .md.")
         except ErrorArchivo as err:
             raise ErrorApi(422, str(err)) from None
-        return self.crear(yo, {"tipo": tipo, "titulo": titulo, "contenido": contenido})
+        return self.crear(yo, {"tipo": tipo, "titulo": titulo, "contenido": contenido, "origen": origen})
 
     def exportar(self, yo, aid, formato, hoja=0):
         f = self.archivo(yo, aid)
@@ -379,6 +400,65 @@ class Aplicacion:
             return docx.a_texto(f["contenido"]).encode("utf-8"), titulo
         raise ErrorApi(400, "Ese formato no está disponible para este archivo.")
 
+
+    # ================= la cuenta común (sforms y scloud) =================
+
+    def usuario_por_sso(self, sso):
+        with self.bd.conexion() as con:
+            u = con.una("buscar usuarios donde sso_id = ? mostrar id, correo, nombre, sso_id", [str(sso or "")]) if sso else None
+        if not u:
+            raise ErrorApi(404, "Esa cuenta de soffice no existe.")
+        return u
+
+    def asegurar_sso(self):
+        """Las cuentas de antes de la cuenta común reciben su sso_id (al azar)."""
+        with self.bd.conexion("suite") as con:
+            for fila in con.consultar("buscar usuarios donde sso_id es nulo mostrar id"):
+                con.ejecutar("actualizar usuarios poner sso_id = ? donde id = ?", [seguridad.nuevo_token()[:32], fila["id"]])
+
+    def recientes_suite(self, yo):
+        """Lo último de sforms y scloud, para el inicio. Si una web no contesta, se sigue sin ella."""
+        salida = {}
+        hilos = []
+
+        def una(app):
+            try:
+                salida[app] = self.suite.llamar(app, "GET", "/api/sso/recientes", params={"sso": yo["sso_id"]}, tiempo=4)
+            except ErrorSuite:
+                salida[app] = None
+        for app in self.suite.apps:
+            h = threading.Thread(target=una, args=(app,))
+            h.start()
+            hilos.append(h)
+        for h in hilos:
+            h.join(6)
+        return {"enlaces": self.suite.enlaces(), **salida}
+
+    def scloud_archivos(self, yo, buscar=""):
+        return self.suite.llamar("scloud", "GET", "/api/sso/archivos", params={"sso": yo["sso_id"], "buscar": buscar[:100]}, tiempo=8)
+
+    def scloud_abrir(self, yo, nodo):
+        datos, cab = self.suite.llamar("scloud", "GET", f"/api/sso/archivo/{int(nodo)}", params={"sso": yo["sso_id"]}, tiempo=60)
+        nombre = unquote(cab.get("X-Nombre") or "archivo")
+        ruta = unquote(cab.get("X-Ruta") or nombre)
+        return self.importar(yo, nombre, datos, origen={"app": "scloud", "id": int(nodo), "ruta": ruta})
+
+    def scloud_guardar(self, yo, aid):
+        """Guarda el archivo en scloud: encima del que se abrió desde allí o, si es nuevo, en la carpeta «soffice»."""
+        f = self.archivo(yo, aid)
+        formato = "xlsx" if f["tipo"] == "hoja" else "docx"
+        datos, titulo = self.exportar(yo, aid, formato)
+        origen = f.get("origen") if isinstance(f.get("origen"), dict) and f["origen"].get("app") == "scloud" else None
+        _, nombre = nombre_de_archivo(titulo, formato)
+        params = {"sso": yo["sso_id"], "nombre": nombre}
+        if origen:
+            params["nodo"] = origen["id"]
+        r = self.suite.llamar("scloud", "POST", "/api/sso/guardar", params=params, crudo=datos, tiempo=60)
+        if not origen or origen.get("id") != r.get("id"):
+            with self.bd.conexion("archivos") as con:
+                con.ejecutar("actualizar archivos poner origen = ? donde id = ?",
+                             [json.dumps({"app": "scloud", "id": r["id"], "ruta": r.get("ruta")}, ensure_ascii=False), aid])
+        return r
 
     # ================= Marea, la IA =================
 
@@ -542,10 +622,53 @@ class Manejador(BaseHTTPRequestHandler):
             raise ErrorApi(400, "La petición no trae un JSON válido.")
         return datos
 
+    def redirigir(self, destino, cookies=()):
+        self.send_response(302)
+        self.send_header("Location", destino)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.cabeceras_seguridad()
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
+        self.end_headers()
+
+    def sso(self, ruta, consulta):
+        """Las páginas por las que pasa quien entra (o sale) de sforms y scloud con su cuenta de soffice."""
+        app = self.app
+        q = {k: v[0] for k, v in consulta.items()}
+        conf = app.suite.apps.get(q.get("app", ""))
+        if ruta == "/sso/autorizar":
+            if not conf:
+                return self.redirigir("/")
+            estado = q.get("estado", "")[:200]
+            yo = app.usuario_de(self.galleta(COOKIE))
+            if not yo:
+                if q.get("silencioso"):
+                    return self.redirigir(f"{conf['publica']}/sso/vuelta?" + urlencode({"error": "sin_sesion", "estado": estado}))
+                pantalla = "registro" if q.get("registro") else "entrar"
+                return self.redirigir(f"/#/{pantalla}?" + urlencode({"volver": "/sso/autorizar?" + urlencode({"app": q["app"], "estado": estado}), "app": q["app"]}))
+            codigo = app.suite.nuevo_codigo(q["app"], yo)
+            return self.redirigir(f"{conf['publica']}/sso/vuelta?" + urlencode({"codigo": codigo, "estado": estado}))
+        if ruta == "/sso/salir":
+            app.salir(self.galleta(COOKIE))
+            return self.redirigir(app.suite.volver_valido(q.get("volver")) or "/", [self.cookie_sesion(None)])
+        return self.estatico("/404.html")
+
     def do_GET(self):
-        ruta = urlsplit(self.path).path
+        partes_url = urlsplit(self.path)
+        ruta = partes_url.path
+        if ruta in ("/sso/autorizar", "/sso/salir"):
+            return self.sso(ruta, parse_qs(partes_url.query))
         if ruta.startswith("/api/"):
             return self.api("GET")
+        m = re.fullmatch(r"/nuevo/(hoja|texto)/?", ruta)
+        if m:
+            # el menú común: «Hoja» y «Documento» crean uno nuevo y lo abren
+            yo = self.app.usuario_de(self.galleta(COOKIE))
+            if not yo:
+                return self.redirigir("/#/entrar?" + urlencode({"volver": ruta}))
+            r = self.app.crear(yo, {"tipo": m.group(1)})
+            return self.redirigir(f"/{'h' if m.group(1) == 'hoja' else 't'}/{r['id']}")
         if re.fullmatch(r"/h/\d{1,12}/?", ruta):
             return self.estatico("/hoja.html")
         if re.fullmatch(r"/t/\d{1,12}/?", ruta):
@@ -580,7 +703,9 @@ class Manejador(BaseHTTPRequestHandler):
         ruta, consulta = partes.path, parse_qs(partes.query)
         app = self.app
         # Lo que cambia algo lleva una cabecera propia: un formulario HTML de otra web no puede ponerla.
-        if metodo != "GET" and self.headers.get("X-Soffice") != "1":
+        # (las llamadas por dentro de /api/sso/ no la llevan: van con la clave de la cuenta común y se comprueban abajo)
+        por_dentro = ruta.startswith("/api/sso/") and ruta != "/api/sso/unir"
+        if metodo != "GET" and not por_dentro and self.headers.get("X-Soffice") != "1":
             raise ErrorApi(403, "Petición rechazada.")
 
         if ruta == "/api/estado" and metodo == "GET":
@@ -602,7 +727,44 @@ class Manejador(BaseHTTPRequestHandler):
             app.salir(self.galleta(COOKIE))
             return self.json(200, {"ok": True}, [self.cookie_sesion(None)])
 
+        # ---- llamadas por dentro de sforms y scloud (con su clave; Apache no las deja pasar desde fuera) ----
+        if ruta.startswith("/api/sso/"):
+            otra = app.suite.app_de(self.headers)
+            if not otra:
+                raise ErrorApi(403, "Petición rechazada.")
+            q = {k: v[0] for k, v in consulta.items()}
+            if ruta == "/api/sso/canjear" and metodo == "POST":
+                try:
+                    return self.json(200, app.suite.canjear(otra, self.cuerpo().get("codigo")))
+                except ErrorSuite as err:
+                    raise ErrorApi(err.estado, str(err)) from None
+            if ruta == "/api/sso/importar" and metodo == "POST":
+                usuario = app.usuario_por_sso(q.get("sso"))
+                origen = {"app": otra, "id": int(q["origen"]), "ruta": q.get("ruta", "")} if (q.get("origen") or "").isdigit() else None
+                r = app.importar(usuario, unquote(q.get("nombre") or ""), self._crudo, origen)
+                return self.json(200, {**r, "url": f"{app.suite.publica}/{'h' if r['tipo'] == 'hoja' else 't'}/{r['id']}"})
+            m = re.fullmatch(r"/api/sso/ia/([a-z_]+)", ruta)
+            if m and metodo == "POST":
+                if not app.marea:
+                    raise ErrorApi(503, "Marea, la IA de soffice, no está activada en este servidor.")
+                usuario = app.usuario_por_sso(q.get("sso"))
+                try:
+                    app.marea.gastar(usuario["id"])
+                except ia.ErrorIa as err:
+                    raise ErrorApi(err.estado, str(err)) from None
+                accion = m.group(1)
+                if accion == "formulario":
+                    peticion = self.cuerpo().get("peticion")
+                    return self.flujo(lambda al_evento: ia.formulario(app.marea, peticion, al_evento))
+                if accion == "resumir_archivo":
+                    nombre, crudo = unquote(q.get("nombre") or "archivo"), self._crudo
+                    return self.flujo(lambda al_evento: ia.resumir_archivo(app.marea, nombre, crudo, al_evento))
+                raise ErrorApi(404, "Marea no sabe hacer eso.")
+            raise ErrorApi(404, "Esa dirección no existe.")
+
         yo = app.usuario_de(self.galleta(COOKIE))
+        if ruta == "/api/suite" and metodo == "GET":
+            return self.json(200, {"activa": app.suite.activa, "enlaces": app.suite.enlaces() if app.suite.activa else {}})
         if ruta == "/api/yo" and metodo == "GET":
             return self.json(200, {"usuario": app.cuenta(yo) if yo else None, "registro": app.registro})
         if not yo:
@@ -636,6 +798,18 @@ class Manejador(BaseHTTPRequestHandler):
                 return self.json(200, app.mis_archivos(yo))
             if metodo == "POST":
                 return self.json(200, app.crear(yo, self.cuerpo()))
+        if ruta == "/api/suite/recientes" and metodo == "GET":
+            return self.json(200, app.recientes_suite(yo) if app.suite.activa else {})
+        if ruta == "/api/suite/scloud/archivos" and metodo == "GET":
+            try:
+                return self.json(200, app.scloud_archivos(yo, (consulta.get("buscar") or [""])[0]))
+            except ErrorSuite as err:
+                raise ErrorApi(err.estado, str(err)) from None
+        if ruta == "/api/suite/scloud/abrir" and metodo == "POST":
+            try:
+                return self.json(200, app.scloud_abrir(yo, entero_o(self.cuerpo().get("id"))))
+            except ErrorSuite as err:
+                raise ErrorApi(err.estado, str(err)) from None
         if ruta == "/api/papelera" and metodo == "DELETE":
             return self.json(200, app.vaciar_papelera(yo))
         if ruta == "/api/importar" and metodo == "POST":
@@ -645,6 +819,12 @@ class Manejador(BaseHTTPRequestHandler):
                 raise ErrorApi(429, "Has subido muchos archivos seguidos. Espera unos minutos.")
             return self.json(200, app.importar(yo, unquote(self.headers.get("X-Nombre") or ""), self._crudo))
 
+        m = re.fullmatch(r"/api/archivos/(\d{1,12})/scloud", ruta)
+        if m and metodo == "POST":
+            try:
+                return self.json(200, app.scloud_guardar(yo, int(m.group(1))))
+            except ErrorSuite as err:
+                raise ErrorApi(err.estado, str(err)) from None
         m = re.fullmatch(r"/api/archivos/(\d{1,12})(/copia|/restaurar|/exportar)?", ruta)
         if m:
             aid, sub = int(m.group(1)), m.group(2)
@@ -691,11 +871,12 @@ class Manejador(BaseHTTPRequestHandler):
         self.responder(200, destino.read_bytes(), tipo, cache=cache)
 
 
-def crear_servidor(dir_datos, host="127.0.0.1", puerto=8107, publico=False, marea=None):
+def crear_servidor(dir_datos, host="127.0.0.1", puerto=8107, publico=False, marea=None, suite=None):
     Path(dir_datos).mkdir(parents=True, exist_ok=True)
     bd = abrir_bd(dir_datos)
     bd.preparar()
-    app = Aplicacion(bd, publico, marea)
+    app = Aplicacion(bd, publico, marea, suite if suite is not None else Suite(Path(dir_datos) / "apps.json"))
+    app.asegurar_sso()
     manejador = type("ManejadorSoffice", (Manejador,), {"app": app})
     servidor = ThreadingHTTPServer((host, puerto), manejador)
     servidor.daemon_threads = True
@@ -747,7 +928,8 @@ def main():
     signal.signal(signal.SIGTERM, al_parar)
     signal.signal(signal.SIGINT, al_parar)
     print(f"soffice en http://{args.host}:{args.puerto} · {bd.descripcion}"
-          f" · Marea: {'desactivada' if not marea else f'{marea.modelo} en {marea.url}' + ('' if marea.disponible() else ' (todavía no responde)')}", flush=True)
+          f" · Marea: {'desactivada' if not marea else f'{marea.modelo} en {marea.url}' + ('' if marea.disponible() else ' (todavía no responde)')}"
+          f" · cuenta común: {', '.join(app.suite.apps) or 'sin otras webs'}", flush=True)
     try:
         servidor.serve_forever()
     finally:

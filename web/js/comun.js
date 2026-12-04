@@ -1,5 +1,13 @@
 // Lo que comparten shoja y stexto: abrir el archivo, la barra de arriba, el autoguardado y el menú Archivo.
 import { api, h, icono, avisar, abrirMenu, cerrarMenu, dialogo, confirmar, cambiarTema, temaActual, haceCuanto } from "./util.js";
+import { menuSuite } from "/suite/suite.js";
+
+// La cuenta común (sforms y scloud): los enlaces del menú común, si soffice está unida a ellas
+export let suite = { activa: false, enlaces: {} };
+export async function cargarSuite() {
+  try { suite = await api("/api/suite"); } catch { /* sin cuenta común */ }
+  return suite;
+}
 
 export const APPS = {
   hoja: { nombre: "shoja", ruta: "h", nuevo: "Hoja de cálculo", formatos: [["xlsx", "Excel (.xlsx)"], ["csv", "CSV de esta hoja (.csv)"]] },
@@ -20,6 +28,7 @@ export async function abrir(tipo) {
     const archivo = await api(`/api/archivos/${id}`);
     if (archivo.tipo !== tipo) { location.replace(`/${APPS[archivo.tipo].ruta}/${id}`); return null; }
     document.title = `${archivo.titulo} · ${APPS[tipo].nombre}`;
+    await cargarSuite();
     return { yo, archivo };
   } catch (err) {
     pantallaError(err.estado === 404 ? "Este archivo no existe" : "No se puede abrir", err.estado === 404 ? "Puede que lo hayas borrado o que el enlace no sea tuyo." : err.message);
@@ -139,6 +148,9 @@ export function barraDocumento({ tipo, archivo, yo, guardado, menuArchivo = [], 
     "linea",
     ...app.formatos.map(([f, nombre]) => ({ texto: `Descargar en ${nombre}`, icono: "descargar", alPulsar: () => descargar(archivo, f, guardado) })),
     ...menuArchivo,
+    ...(suite.enlaces?.scloud ? ["linea",
+      { texto: archivo.origen?.app === "scloud" ? "Guardar en scloud (encima del original)" : "Guardar una copia en scloud", icono: "subir", alPulsar: () => guardarEnScloud(archivo, guardado) },
+      { texto: "Abrir desde scloud", icono: "abrir", alPulsar: abrirDesdeScloud }] : []),
     "linea",
     { texto: "Mover a la papelera", icono: "papelera", peligro: true, alPulsar: () => aPapelera(archivo, guardado) },
   ], { ancho: "260px" }));
@@ -162,6 +174,7 @@ export function barraDocumento({ tipo, archivo, yo, guardado, menuArchivo = [], 
     h("span.barra__hueco"),
     ...extra,
     botonArchivo,
+    suite.activa ? menuSuite({ enlaces: suite.enlaces, actual: tipo === "hoja" ? "shoja" : "stexto" }) : null,
     avatar);
 }
 
@@ -242,3 +255,47 @@ export function verAtajos(lista) {
   });
 }
 export const CTRL = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+// ---------- scloud ----------
+async function guardarEnScloud(archivo, guardado) {
+  await guardado.guardarYa();
+  if (guardado.pendiente) { avisar("Antes hay que guardar los cambios: revisa la conexión."); return; }
+  const quitar = avisar("Guardando en scloud…", { ms: 60000 });
+  try {
+    const r = await api(`/api/archivos/${archivo.id}/scloud`, { metodo: "POST" });
+    quitar();
+    archivo.origen = { app: "scloud", id: r.id, ruta: r.ruta };
+    avisar(`Guardado en scloud: ${r.ruta}`, { accion: "Ver en scloud", alPulsar: () => window.open(r.url || suite.enlaces.scloud, "_blank", "noopener"), ms: 6000 });
+  } catch (err) { quitar(); avisar(err.message, { ms: 7000 }); }
+}
+
+// Elegir un archivo de scloud (Excel, Word, CSV o texto) y abrirlo en soffice
+export function abrirDesdeScloud() {
+  const buscar = h("input.entrada", { type: "search", placeholder: "Buscar en tu nube", "aria-label": "Buscar en tu nube" });
+  const lista = h("div.scloud-lista", { role: "list" }, h("p.ayuda-campo", "Cargando tu nube…"));
+  const pintar = async () => {
+    try {
+      const r = await api(`/api/suite/scloud/archivos?buscar=${encodeURIComponent(buscar.value)}`);
+      if (!r.unida) { lista.replaceChildren(h("p.ayuda-campo", "Todavía no has entrado en scloud con tu cuenta de soffice. Entra una vez y vuelve.")); return; }
+      if (!r.archivos.length) { lista.replaceChildren(h("p.ayuda-campo", buscar.value ? "Nada con ese nombre." : "No hay hojas ni documentos en tu nube.")); return; }
+      lista.replaceChildren(...r.archivos.map((a) => {
+        const b = h("button.scloud-archivo", { type: "button", role: "listitem" },
+          icono(/\.(xlsx|csv|tsv)$/i.test(a.nombre) ? "hoja" : "documento"),
+          h("span", h("strong", a.nombre), h("small", a.ruta)));
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try {
+            const res = await api("/api/suite/scloud/abrir", { metodo: "POST", datos: { id: a.id } });
+            location.href = `/${APPS[res.tipo].ruta}/${res.id}`;
+          } catch (err) { avisar(err.message); b.disabled = false; }
+        });
+        return b;
+      }));
+    } catch (err) { lista.replaceChildren(h("p.error-campo", err.message)); }
+  };
+  let espera;
+  buscar.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(pintar, 250); });
+  dialogo({ titulo: "Abrir desde scloud", cuerpo: h("div", { style: { display: "grid", gap: "var(--e3)" } }, buscar, lista), botones: [{ texto: "Cerrar", clase: "boton--fantasma" }] });
+  pintar();
+  setTimeout(() => buscar.focus(), 40);
+}

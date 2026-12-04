@@ -1,6 +1,7 @@
 // El inicio de soffice: entrar, crear, importar y encontrar tus archivos.
 import { api, h, icono, avisar, abrirMenu, dialogo, confirmar, haceCuanto, plural, entrar, salir, reducido, cambiarTema, temaActual, flip } from "./util.js";
-import { APPS } from "./comun.js";
+import { APPS, suite, cargarSuite, abrirDesdeScloud } from "./comun.js";
+import { menuSuite } from "/suite/suite.js";
 import { Modelo } from "./hoja/modelo.js";
 import { estadoMarea, pedir, perla, ola } from "./marea.js";
 
@@ -14,8 +15,10 @@ const EXTENSIONES = ".xlsx,.xlsm,.csv,.tsv,.docx,.txt,.md";
 // =====================================================================
 function ruta() {
   const [camino, consulta] = location.hash.replace(/^#\/?/, "").split("?");
-  return { vista: camino.split("/")[0], volver: new URLSearchParams(consulta || "").get("volver") };
+  const q = new URLSearchParams(consulta || "");
+  return { vista: camino.split("/")[0], volver: q.get("volver"), app: q.get("app") };
 }
+const OTRAS = { sforms: "sforms, los formularios", scloud: "scloud, la nube" };
 async function navegar() {
   const { vista } = ruta();
   if (!estado.yo) return pantallaAcceso(vista === "registro" ? "registro" : "entrar");
@@ -39,13 +42,15 @@ function pantallaAcceso(modo) {
   const enviar = h("button.boton.boton--primario", { type: "submit" }, registro ? "Crear mi cuenta" : "Entrar");
   const form = h("form.acceso__form", { novalidate: true },
     h("h2.titulo-gota", registro ? "Crea tu cuenta" : "Hola de nuevo"),
-    h("p.acceso__sub", registro ? "Solo necesitas un correo. Tus archivos se guardan en tu cuenta." : "Entra para seguir con tus hojas y documentos."),
+    h("p.acceso__sub", OTRAS[ruta().app]
+      ? `Tu cuenta de soffice vale también para ${OTRAS[ruta().app]}: ${registro ? "créala y vuelves allí" : "entra y vuelves allí"}.`
+      : registro ? "Solo necesitas un correo. Tus archivos se guardan en tu cuenta." : "Entra para seguir con tus hojas y documentos."),
     registro ? h("label.campo", h("span", "Cómo te llamas"), campos.nombre) : null,
     h("label.campo", h("span", "Correo"), campos.correo),
     h("label.campo", h("span", "Contraseña"), campos.contrasena, registro ? h("span.ayuda-campo", "8 caracteres como mínimo.") : null),
     error, enviar,
     estado.registro || !registro ? h("p.acceso__cambio", registro ? "¿Ya tienes cuenta? " : "¿Es tu primera vez? ",
-      h("a", { href: registro ? "#/entrar" : "#/registro" }, registro ? "Entra" : "Crea una cuenta")) : null);
+      h("a", { href: (registro ? "#/entrar" : "#/registro") + (location.hash.includes("?") ? "?" + location.hash.split("?")[1] : "") }, registro ? "Entra" : "Crea una cuenta")) : null);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     error.hidden = true;
@@ -57,7 +62,7 @@ function pantallaAcceso(modo) {
       const { usuario } = await api("/api/yo");
       estado.yo = usuario;
       const { volver } = ruta();
-      if (volver && /^\/[ht]\/\d+$/.test(volver)) { location.href = volver; return; }
+      if (volver && (/^\/[ht]\/\d+$/.test(volver) || /^\/nuevo\/(hoja|texto)$/.test(volver) || /^\/sso\/autorizar\?app=(sforms|scloud)&/.test(volver))) { location.href = volver; return; }
       history.replaceState(null, "", "#/");
       navegar();
     } catch (err) {
@@ -96,6 +101,7 @@ async function pantallaInicio() {
     h("a.marca", { href: "#/", "aria-label": "soffice, inicio" }, "soffice"),
     h("label.buscador-inicio", icono("lupa"), buscador),
     h("span.barra__hueco"),
+    ui.huecoSuite = h("span.hueco-suite"),
     botonCuenta());
   ui.lista = h("div.archivos", { "aria-live": "polite" });
   ui.filtros = h("div.filtros", { role: "tablist", "aria-label": "Qué archivos ver" });
@@ -112,7 +118,8 @@ async function pantallaInicio() {
   ui.resumen = h("p.saludo__sub", "");
   ui.nuevos = h("div.nuevos", { role: "list" });
   raiz.replaceChildren(barra, h("main#contenido.inicio",
-    h("section.cabecera-inicio", h("div", ui.saludo, ui.resumen), importar),
+    h("section.cabecera-inicio", h("div", ui.saludo, ui.resumen), ui.accionesInicio = h("div.acciones-inicio", importar)),
+    ui.otras = h("section.otras-apps", { hidden: true, "aria-labelledby": "t-otras" }),
     h("section.bloque-nuevo", { "aria-labelledby": "t-nuevo" }, h("h2#t-nuevo.rotulo", "Empieza algo nuevo"), ui.nuevos),
     h("section.bloque-archivos", { "aria-labelledby": "t-archivos" },
       h("div.bloque-archivos__cabeza", h("h2#t-archivos.oculto-vista", "Tus archivos"), h("div.filtros__caja", ui.filtros, ui.gotaFiltro), h("span.barra__hueco"), ui.vaciar, orden),
@@ -122,6 +129,7 @@ async function pantallaInicio() {
   pintarNuevos();
   ui.lista.replaceChildren(...Array.from({ length: 4 }, () => h("div.tarjeta.tarjeta--esqueleto.esqueleto")));
   await cargar();
+  pintarSuite();
 }
 const ui = {};
 
@@ -520,6 +528,7 @@ function borrarCuenta() {
     titulo: "¿Borrar tu cuenta?",
     cuerpo: h("div", { style: { display: "grid", gap: "var(--e3)" } },
       h("p", { style: { color: "var(--tinta-2)" } }, "Se borran tu cuenta y todos tus archivos, también los de la papelera. No se puede deshacer."),
+      suite.activa ? h("p", { style: { color: "var(--tinta-2)" } }, "Es tu cuenta también en sforms y scloud: se borran los formularios y la nube que creaste con ella. Si allí tenías una cuenta de antes, con su propia contraseña, esa no se borra: solo se separa de soffice.") : null,
       h("label.campo", h("span", "Escribe tu contraseña para confirmarlo"), clave), error),
     botones: [{ texto: "Cancelar", clase: "boton--fantasma" }, {
       texto: "Borrar mi cuenta", clase: "boton--peligro", alPulsar: async () => {
@@ -541,3 +550,49 @@ try {
   estado.yo = null;
 }
 navegar();
+
+// ---------- sforms y scloud: lo reciente de las otras webs de la cuenta ----------
+async function pintarSuite() {
+  const suite = await cargarSuite();
+  if (!suite.activa) return;
+  ui.huecoSuite.replaceChildren(menuSuite({ enlaces: suite.enlaces, actual: "soffice" }));
+  if (suite.enlaces.scloud) {
+    const b = h("button.boton.boton--fantasma", { type: "button" }, icono("abrir"), "Abrir desde scloud");
+    b.addEventListener("click", abrirDesdeScloud);
+    ui.accionesInicio.prepend(b);
+  }
+  let r;
+  try { r = await api("/api/suite/recientes"); } catch { return; }
+  const columnas = [];
+  if (suite.enlaces.sforms) {
+    const f = r.sforms;
+    columnas.push(h("div.otra-app", { "data-app": "sforms" },
+      h("div.otra-app__cabeza", h("span.otra-app__punto"), h("h3", "Tus formularios"), h("a.otra-app__ir", { href: suite.enlaces.sforms }, "Abrir sforms")),
+      !f ? h("p.otra-app__vacio", "sforms no responde ahora mismo.")
+        : !f.unida ? h("p.otra-app__vacio", "Entra una vez en sforms con tu cuenta de soffice para verlos aquí.")
+          : !f.formularios.length ? h("p.otra-app__vacio", "Aún no tienes formularios.")
+            : h("ul.otra-app__lista", f.formularios.map((x) => h("li", h("a", { href: x.url },
+              h("span.otra-app__titulo", x.titulo), h("span.otra-app__meta", `${plural(x.respuestas, "respuesta", "respuestas")} · ${haceCuanto(x.cambiado_en)}`)))))));
+  }
+  if (suite.enlaces.scloud) {
+    const c = r.scloud;
+    columnas.push(h("div.otra-app", { "data-app": "scloud" },
+      h("div.otra-app__cabeza", h("span.otra-app__punto"), h("h3", "En tu nube"), h("a.otra-app__ir", { href: suite.enlaces.scloud }, "Abrir scloud")),
+      !c ? h("p.otra-app__vacio", "scloud no responde ahora mismo.")
+        : !c.unida ? h("p.otra-app__vacio", "Entra una vez en scloud con tu cuenta de soffice para verla aquí.")
+          : !c.archivos.length ? h("p.otra-app__vacio", "Tu nube está vacía.")
+            : h("ul.otra-app__lista", c.archivos.map((x) => {
+              const abrible = /\.(xlsx|xlsm|csv|tsv|docx|txt|md)$/i.test(x.nombre);
+              const enlace = h("a", { href: x.url }, h("span.otra-app__titulo", x.nombre), h("span.otra-app__meta", `${x.ruta} · ${haceCuanto(x.modificado)}`));
+              if (abrible) enlace.addEventListener("click", async (e) => {
+                e.preventDefault();
+                try { const res = await api("/api/suite/scloud/abrir", { metodo: "POST", datos: { id: x.id } }); location.href = `/${APPS[res.tipo].ruta}/${res.id}`; }
+                catch (err) { avisar(err.message); }
+              });
+              return h("li", enlace);
+            }))));
+  }
+  if (!columnas.length) return;
+  ui.otras.replaceChildren(h("h2#t-otras.rotulo", "En tus otras apps"), h("div.otras-apps__columnas", columnas));
+  ui.otras.hidden = false;
+}

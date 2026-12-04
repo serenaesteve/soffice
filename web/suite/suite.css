@@ -1,0 +1,37 @@
+/* El menú común de soffice, sforms y scloud (el mismo archivo en las tres webs). */
+.suite__boton {
+  display: inline-grid; grid-template-columns: repeat(3, 5px); gap: 4px; place-content: center; flex: none;
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.suite__punto { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
+.suite__boton:hover, .suite__boton[aria-expanded="true"] { background: color-mix(in oklab, currentColor 9%, transparent); }
+.suite__boton:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.suite__menu {
+  position: fixed; z-index: 90; width: 300px; padding: 14px; border-radius: 26px; color: inherit;
+  background: color-mix(in oklab, Canvas 92%, transparent); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid color-mix(in oklab, CanvasText 10%, transparent); box-shadow: 0 24px 50px -24px rgb(30 20 60 / .45);
+  animation: suite-entra 220ms cubic-bezier(.23, 1, .32, 1);
+}
+@keyframes suite-entra { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.suite__titulo { margin: 2px 6px 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+.suite__rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.suite__app {
+  display: grid; justify-items: center; gap: 2px; padding: 12px 4px 10px; border-radius: 18px; color: inherit; text-decoration: none; text-align: center;
+  transition: background-color 150ms ease;
+}
+.suite__app:hover, .suite__app:focus-visible { background: color-mix(in oklab, CanvasText 6%, transparent); outline: none; }
+.suite__app[aria-current="page"] { background: color-mix(in oklab, CanvasText 8%, transparent); }
+.suite__icono {
+  width: 40px; height: 40px; margin-bottom: 4px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, rgb(255 255 255 / .75) 0 14%, transparent 42%), var(--color);
+  box-shadow: inset 0 -5px 10px -6px rgb(0 0 0 / .35), 0 8px 16px -10px var(--color);
+}
+/* sin estilos en línea: scloud no los permite (CSP) */
+.suite__icono--soffice { --color: oklch(62% 0.12 285); }
+.suite__icono--shoja { --color: oklch(62% 0.11 165); }
+.suite__icono--stexto { --color: oklch(60% 0.13 245); }
+.suite__icono--sforms { --color: oklch(62% 0.14 340); }
+.suite__icono--scloud { --color: oklch(64% 0.11 270); }
+.suite__nombre { font-size: 13px; font-weight: 650; }
+.suite__detalle { font-size: 11px; opacity: .6; }
